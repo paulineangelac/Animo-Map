@@ -21,6 +21,7 @@ import java.util.List;
 
 import com.google.android.material.imageview.ShapeableImageView;
 import com.itismob.s02.group5.animomap.R;
+import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
 import com.itismob.s02.group5.animomap.data.Session;
 import com.itismob.s02.group5.animomap.ui.auth.LoginActivity;
 import com.itismob.s02.group5.animomap.ui.moderation.ModerationDataSource;
@@ -102,11 +103,30 @@ public class ProfileFragment extends Fragment {
     }
 
     /*
-     * SHOW PROFILE: fills the profile card with the saved details.
+     * SHOW PROFILE: loads the logged-in student's profile from the database in the background,
+     * then fills the profile card.
      */
     private void showProfile() {
-        UserProfile profile = UserProfile.load(requireContext());
+        long userId = Session.getCurrentUserId(requireContext());
+        ProfileRepository profiles = new ProfileRepository(requireContext());
 
+        AnimoMapDatabase.runInBackground(() -> {
+            UserProfile profile = profiles.loadProfile(userId);
+            if (profile == null || getActivity() == null) {
+                return;
+            }
+            getActivity().runOnUiThread(() -> {
+                if (isAdded()) {   // the screen may have closed while loading
+                    fillProfileCard(profile);
+                }
+            });
+        });
+    }
+
+    /*
+     * FILL PROFILE CARD: shows the profile's details. Only the owner sees their ID number here.
+     */
+    private void fillProfileCard(UserProfile profile) {
         tvProfileName.setText(profile.getFullName());
         tvProfileUsername.setText(getString(R.string.profile_username_format, profile.getUsername()));
 
