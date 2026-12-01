@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 /**
  * Remembers who is logged in, even after the app closes, until they log out.
  * Any feature can call Session.getCurrentUserId(context) to know whose post, review, or group it is.
+ * It also keeps a quick copy of their name, username, and photo, so screens can show them instantly.
  */
 public final class Session {
 
@@ -15,6 +16,7 @@ public final class Session {
     private static final String KEY_USER_ID = "user_id";
     private static final String KEY_FULL_NAME = "full_name";
     private static final String KEY_USERNAME = "username";
+    private static final String KEY_PHOTO_URI = "photo_uri";
     private static final String KEY_ROLE = "role";
 
     private Session() {
@@ -25,10 +27,22 @@ public final class Session {
      */
     public static void logIn(Context context, UserAccount account) {
         prefs(context).edit()
+                .clear()   // nothing from a previous account is kept
                 .putLong(KEY_USER_ID, account.getId())
                 .putString(KEY_FULL_NAME, account.getFullName())
                 .putString(KEY_USERNAME, account.getUsername())
                 .putString(KEY_ROLE, account.getRole())
+                .apply();
+    }
+
+    /*
+     * UPDATE PROFILE: keeps the quick copy in sync after the profile is loaded or edited.
+     */
+    public static void updateProfile(Context context, String fullName, String username, String photoUri) {
+        prefs(context).edit()
+                .putString(KEY_FULL_NAME, fullName)
+                .putString(KEY_USERNAME, username)
+                .putString(KEY_PHOTO_URI, photoUri)
                 .apply();
     }
 
@@ -54,6 +68,10 @@ public final class Session {
 
     public static String getUsername(Context context) {
         return prefs(context).getString(KEY_USERNAME, "");
+    }
+
+    public static String getPhotoUri(Context context) {
+        return prefs(context).getString(KEY_PHOTO_URI, "");
     }
 
     // True only if the logged-in account has the Moderator role in the database

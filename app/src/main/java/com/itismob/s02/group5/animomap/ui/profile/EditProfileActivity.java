@@ -28,6 +28,8 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.imageview.ShapeableImageView;
 import com.itismob.s02.group5.animomap.R;
+import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.Session;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -36,10 +38,6 @@ import java.io.InputStream;
 import java.util.Locale;
 
 public class EditProfileActivity extends AppCompatActivity {
-
-    // Usernames already used by the sample community authors.
-    // Prototype: Firebase will check real usernames in MCO3.
-    private static final String[] TAKEN_USERNAMES = {"mika_s", "bea_r", "luis_d", "moderator", "animomap"};
 
     // Lowercase letters, numbers, dots, or underscores, 3 to 20 characters
     private static final String USERNAME_PATTERN = "[a-z0-9._]{3,20}";
@@ -52,9 +50,14 @@ public class EditProfileActivity extends AppCompatActivity {
     private Spinner spCollege;
     private Button btnSaveProfile;
 
-    // The profile being edited, and the photo chosen on this screen ("" for none)
+    // The profile being edited (null until it loads from the database)
     private UserProfile profile;
+
+    // The saved photo, and the photo shown on this screen ("" for none).
+    // A new photo always goes in a NEW file, so the saved photo is never overwritten.
+    private String originalPhotoUri = "";
     private String selectedPhotoUri = "";
+    private boolean saved = false;
 
     // Opens the photo picker; the chosen photo is copied into the app so it still shows later
     private final ActivityResultLauncher<PickVisualMediaRequest> pickPhotoLauncher =
@@ -64,9 +67,11 @@ public class EditProfileActivity extends AppCompatActivity {
                 }
                 String savedUri = saveImageCopy(uri);
                 if (savedUri != null) {
+                    deleteUnsavedPhoto();   // a photo picked earlier on this screen isn't needed anymore
                     selectedPhotoUri = savedUri;
                     showPhoto();
                 } else {
+                    // The copy failed, so the current photo stays exactly as it was
                     Toast.makeText(this, "Could not load that photo", Toast.LENGTH_SHORT).show();
                 }
             });
@@ -111,15 +116,18 @@ public class EditProfileActivity extends AppCompatActivity {
         collegeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spCollege.setAdapter(collegeAdapter);
 
-        // Fill the form with the saved profile
-        profile = UserProfile.load(this);
-        fillForm();
+        // Fill the form with the saved profile (loaded from the database in the background)
+        loadProfile();
 
         // Tapping the photo or "Change photo" opens the photo picker
-        View.OnClickListener openPicker = v -> pickPhotoLauncher.launch(
-                new PickVisualMediaRequest.Builder()
-                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
-                        .build());
+        View.OnClickListener openPicker = v -> {
+            if (profile == null) {
+                return; // still loading
+            }
+            pickPhotoLauncher.launch(new PickVisualMediaRequest.Builder()
+                    .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                    .build());
+        };
         ivEditPhoto.setOnClickListener(openPicker);
         tvEditInitials.setOnClickListener(openPicker);
         tvChangePhoto.setOnClickListener(openPicker);
@@ -127,6 +135,38 @@ public class EditProfileActivity extends AppCompatActivity {
         // Buttons
         btnSaveProfile.setOnClickListener(v -> saveProfile());
         btnBack.setOnClickListener(v -> finish()); // leaves without saving
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        // Left without saving: remove the photo picked here, so it doesn't take up space
+        if (isFinishing() && !saved) {
+            deleteUnsavedPhoto();
+        }
+    }
+
+    /*
+     * LOAD PROFILE: reads the logged-in student's profile in the background, then fills the form.
+     */
+    private void loadProfile() {
+        btnSaveProfile.setEnabled(false);
+        long userId = Session.getCurrentUserId(this);
+        ProfileRepository profiles = new ProfileRepository(this);
+
+        AnimoMapDatabase.runInBackground(() -> {
+            UserProfile loaded = profiles.loadProfile(userId);
+            runOnUiThread(() -> {
+                if (loaded == null) {
+                    Toast.makeText(this, "Couldn't load your profile", Toast.LENGTH_SHORT).show();
+                    finish();
+                    return;
+                }
+                profile = loaded;
+                fillForm();
+                btnSaveProfile.setEnabled(true);
+            });
+        });
     }
 
     /*
@@ -148,12 +188,13 @@ public class EditProfileActivity extends AppCompatActivity {
             }
         }
 
-        selectedPhotoUri = profile.getPhotoUri();
+        originalPhotoUri = profile.getPhotoUri();
+        selectedPhotoUri = originalPhotoUri;
         showPhoto();
     }
 
     /*
-     * SAVE: checks the fields, saves the profile, then returns to the Profile tab.
+     * SAVE: checks the fields, saves the profile in the database, then returns to the Profile tab.
      */
     private void saveProfile() {
         String fullName = etFullName.getText().toString().trim();
@@ -181,10 +222,6 @@ public class EditProfileActivity extends AppCompatActivity {
             showError(etUsername, "Use 3–20 lowercase letters, numbers, dots, or underscores");
             return;
         }
-        if (isUsernameTaken(username)) {
-            showError(etUsername, "That username is taken. Try another.");
-            return;
-        }
         if (!TextUtils.isEmpty(idNumber) && !idNumber.matches("\\d{8}")) {
             showError(etIdNumber, "ID number must be 8 digits");
             return;
@@ -197,28 +234,41 @@ public class EditProfileActivity extends AppCompatActivity {
         profile.setMajor(major);
         profile.setIdNumber(idNumber);
         profile.setPhotoUri(selectedPhotoUri);
-        profile.save(this);
 
-        Toast.makeText(this, "Profile updated", Toast.LENGTH_SHORT).show();
-        finish(); // the Profile tab refreshes itself in onResume()
+        // Save in the background; the database checks that no one else has this username
+        btnSaveProfile.setEnabled(false);
+        ProfileRepository profiles = new ProfileRepository(this);
+        AnimoMapDatabase.runInBackground(() -> {
+            ProfileRepository.SaveResult result = profiles.saveProfile(profile);
+
+            runOnUiThread(() -> {
+                btnSaveProfile.setEnabled(true);
+                if (result == ProfileRepository.SaveResult.USERNAME_TAKEN) {
+                    showError(etUsername, "That username is taken. Try another.");
+                    return;
+                }
+                saved = true;
+                // Keep the quick copy (used by comments and groups) in sync
+                Session.updateProfile(this, profile.getFullName(), profile.getUsername(), profile.getPhotoUri());
+                Toast.makeText(this, "Profile updated", Toast.LENGTH_SHORT).show();
+                finish(); // the Profile tab refreshes itself in onResume()
+            });
+        });
     }
 
     // ---------- Helpers ----------
 
     /*
-     * True if another student already uses this username.
-     * Keeping your own current username is always allowed.
+     * Deletes the photo picked on this screen if it was never saved.
+     * The saved photo (originalPhotoUri) is never deleted here.
      */
-    private boolean isUsernameTaken(String username) {
-        if (username.equals(profile.getUsername())) {
-            return false;
-        }
-        for (String taken : TAKEN_USERNAMES) {
-            if (taken.equals(username)) {
-                return true;
+    private void deleteUnsavedPhoto() {
+        if (!TextUtils.isEmpty(selectedPhotoUri) && !selectedPhotoUri.equals(originalPhotoUri)) {
+            String path = Uri.parse(selectedPhotoUri).getPath();
+            if (path != null) {
+                new File(path).delete();
             }
         }
-        return false;
     }
 
     /*
@@ -281,7 +331,9 @@ public class EditProfileActivity extends AppCompatActivity {
             if (!folder.exists()) {
                 folder.mkdirs();
             }
-            File file = new File(folder, "profile_" + System.currentTimeMillis() + ".jpg");
+            // The file name includes the account's ID, e.g. "user_2_1764583200000.jpg"
+            long userId = Session.getCurrentUserId(this);
+            File file = new File(folder, "user_" + userId + "_" + System.currentTimeMillis() + ".jpg");
             try (FileOutputStream out = new FileOutputStream(file)) {
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out);
             }

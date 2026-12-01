@@ -28,6 +28,8 @@ import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
 import com.itismob.s02.group5.animomap.data.Session;
 import com.itismob.s02.group5.animomap.data.UserAccount;
 import com.itismob.s02.group5.animomap.data.UserRepository;
+import com.itismob.s02.group5.animomap.ui.profile.ProfileRepository;
+import com.itismob.s02.group5.animomap.ui.profile.UserProfile;
 
 import java.util.Locale;
 
@@ -129,8 +131,11 @@ public class LoginActivity extends AppCompatActivity {
         // Check the account in the background, so the screen doesn't freeze
         btnLogin.setEnabled(false);
         UserRepository users = new UserRepository(this);
+        ProfileRepository profiles = new ProfileRepository(this);
         AnimoMapDatabase.runInBackground(() -> {
             UserAccount account = users.checkLogin(email, password);
+            // Their profile too, so their photo shows right away in comments and groups
+            UserProfile profile = account == null ? null : profiles.loadProfile(account.getId());
 
             runOnUiThread(() -> {
                 btnLogin.setEnabled(true);
@@ -139,8 +144,11 @@ public class LoginActivity extends AppCompatActivity {
                     showError(etPassword, "Email or password is incorrect");
                     return;
                 }
-                // Remember who logged in (including their role), then open the app
+                // Remember who logged in (including their role and photo), then open the app
                 Session.logIn(this, account);
+                if (profile != null) {
+                    Session.updateProfile(this, profile.getFullName(), profile.getUsername(), profile.getPhotoUri());
+                }
                 openMainApp();
             });
         });

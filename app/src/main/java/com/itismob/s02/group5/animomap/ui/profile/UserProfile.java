@@ -1,74 +1,40 @@
 package com.itismob.s02.group5.animomap.ui.profile;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.text.TextUtils;
 
 import com.itismob.s02.group5.animomap.data.Session;
 
 /**
- * The logged-in student's profile details, saved on the phone with SharedPreferences.
- * Each account has its own saved copy, so switching accounts shows the right person.
- * Name and username start from the account they registered with.
- * (The "Own profile and public profiles" part will move this into the database.)
+ * A student's own profile: the details they see and edit on Profile and Edit Profile.
+ * It's saved in the database by ProfileRepository (name and username in users, the rest in profiles).
  */
 public class UserProfile {
 
-    // Start of each account's SharedPreferences file name (e.g. "user_profile_2"), and the key for each detail
-    private static final String PREFS_NAME = "user_profile_";
-    private static final String KEY_FULL_NAME = "full_name";
-    private static final String KEY_USERNAME = "username";
-    private static final String KEY_BIO = "bio";
-    private static final String KEY_COLLEGE = "college";
-    private static final String KEY_MAJOR = "major";
-    private static final String KEY_ID_NUMBER = "id_number";
-    private static final String KEY_PHOTO_URI = "photo_uri";
+    private final long userId;
+    private String fullName = "";
+    private String username = "";   // saved without the "@"
+    private String bio = "";
+    private String college = "";    // "" when no college is chosen
+    private String major = "";      // the "program" column in the database
+    private String idNumber = "";   // private: only the owner sees it
+    private String photoUri = "";   // file URI of the saved photo, or "" for no photo
 
-    private String fullName;
-    private String username;   // saved without the "@"
-    private String bio;
-    private String college;    // "" when no college is chosen
-    private String major;
-    private String idNumber;
-    private String photoUri;   // file URI of the saved photo, or "" for no photo
+    public UserProfile(long userId) {
+        this.userId = userId;
+    }
 
     /*
-     * LOAD: reads the logged-in account's saved profile.
-     * If they haven't edited it yet, it starts with the name and username they registered with.
+     * LOAD (quick): the logged-in student's name, username, and photo, from the Session.
+     * Other screens (comments, groups) use this to show who's logged in without waiting.
+     * For the full profile, use ProfileRepository.loadProfile(...) in the background.
      */
     public static UserProfile load(Context context) {
-        SharedPreferences prefs = prefsFor(context);
-
-        UserProfile profile = new UserProfile();
-        profile.fullName = prefs.getString(KEY_FULL_NAME, Session.getFullName(context));
-        profile.username = prefs.getString(KEY_USERNAME, Session.getUsername(context));
-        profile.bio = prefs.getString(KEY_BIO, "");
-        profile.college = prefs.getString(KEY_COLLEGE, "");
-        profile.major = prefs.getString(KEY_MAJOR, "");
-        profile.idNumber = prefs.getString(KEY_ID_NUMBER, "");
-        profile.photoUri = prefs.getString(KEY_PHOTO_URI, "");
+        UserProfile profile = new UserProfile(Session.getCurrentUserId(context));
+        profile.fullName = Session.getFullName(context);
+        profile.username = Session.getUsername(context);
+        profile.photoUri = Session.getPhotoUri(context);
         return profile;
-    }
-
-    /*
-     * SAVE: writes every detail to SharedPreferences, so it's still there after the app closes.
-     */
-    public void save(Context context) {
-        prefsFor(context)
-                .edit()
-                .putString(KEY_FULL_NAME, fullName)
-                .putString(KEY_USERNAME, username)
-                .putString(KEY_BIO, bio)
-                .putString(KEY_COLLEGE, college)
-                .putString(KEY_MAJOR, major)
-                .putString(KEY_ID_NUMBER, idNumber)
-                .putString(KEY_PHOTO_URI, photoUri)
-                .apply();
-    }
-
-    // The logged-in account's own SharedPreferences file
-    private static SharedPreferences prefsFor(Context context) {
-        return context.getSharedPreferences(PREFS_NAME + Session.getCurrentUserId(context), Context.MODE_PRIVATE);
     }
 
     // ---------- Helpers for the Profile screen ----------
@@ -87,7 +53,7 @@ public class UserProfile {
     }
 
     /*
-     * School details for the Profile card, skipping anything left empty.
+     * School details for the owner's own Profile card, skipping anything left empty.
      * Example: "College of Computer Studies (CCS)" on one line, "BS Information Systems · ID 12345678" below.
      */
     public String getSchoolDetails() {
@@ -106,6 +72,10 @@ public class UserProfile {
     }
 
     // ---------- Getters and setters ----------
+
+    public long getUserId() {
+        return userId;
+    }
 
     public String getFullName() {
         return fullName;
