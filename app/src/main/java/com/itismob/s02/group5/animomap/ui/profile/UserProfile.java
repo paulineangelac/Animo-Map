@@ -4,17 +4,18 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.text.TextUtils;
 
-import com.itismob.s02.group5.animomap.R;
+import com.itismob.s02.group5.animomap.data.Session;
 
 /**
  * The logged-in student's profile details, saved on the phone with SharedPreferences.
- * Prototype: it starts with the sample student shown on the Profile tab.
- * Firebase will store real profiles in MCO3.
+ * Each account has its own saved copy, so switching accounts shows the right person.
+ * Name and username start from the account they registered with.
+ * (The "Own profile and public profiles" part will move this into the database.)
  */
 public class UserProfile {
 
-    // Name of the SharedPreferences file and the key for each detail
-    private static final String PREFS_NAME = "user_profile";
+    // Start of each account's SharedPreferences file name (e.g. "user_profile_2"), and the key for each detail
+    private static final String PREFS_NAME = "user_profile_";
     private static final String KEY_FULL_NAME = "full_name";
     private static final String KEY_USERNAME = "username";
     private static final String KEY_BIO = "bio";
@@ -22,9 +23,6 @@ public class UserProfile {
     private static final String KEY_MAJOR = "major";
     private static final String KEY_ID_NUMBER = "id_number";
     private static final String KEY_PHOTO_URI = "photo_uri";
-
-    // Sample username used until the student picks their own
-    private static final String SAMPLE_USERNAME = "alexsantos";
 
     private String fullName;
     private String username;   // saved without the "@"
@@ -35,15 +33,16 @@ public class UserProfile {
     private String photoUri;   // file URI of the saved photo, or "" for no photo
 
     /*
-     * LOAD: reads the saved profile. If nothing was saved yet, uses the sample student.
+     * LOAD: reads the logged-in account's saved profile.
+     * If they haven't edited it yet, it starts with the name and username they registered with.
      */
     public static UserProfile load(Context context) {
-        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        SharedPreferences prefs = prefsFor(context);
 
         UserProfile profile = new UserProfile();
-        profile.fullName = prefs.getString(KEY_FULL_NAME, context.getString(R.string.profile_sample_name));
-        profile.username = prefs.getString(KEY_USERNAME, SAMPLE_USERNAME);
-        profile.bio = prefs.getString(KEY_BIO, context.getString(R.string.profile_sample_bio));
+        profile.fullName = prefs.getString(KEY_FULL_NAME, Session.getFullName(context));
+        profile.username = prefs.getString(KEY_USERNAME, Session.getUsername(context));
+        profile.bio = prefs.getString(KEY_BIO, "");
         profile.college = prefs.getString(KEY_COLLEGE, "");
         profile.major = prefs.getString(KEY_MAJOR, "");
         profile.idNumber = prefs.getString(KEY_ID_NUMBER, "");
@@ -55,7 +54,7 @@ public class UserProfile {
      * SAVE: writes every detail to SharedPreferences, so it's still there after the app closes.
      */
     public void save(Context context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefsFor(context)
                 .edit()
                 .putString(KEY_FULL_NAME, fullName)
                 .putString(KEY_USERNAME, username)
@@ -65,6 +64,11 @@ public class UserProfile {
                 .putString(KEY_ID_NUMBER, idNumber)
                 .putString(KEY_PHOTO_URI, photoUri)
                 .apply();
+    }
+
+    // The logged-in account's own SharedPreferences file
+    private static SharedPreferences prefsFor(Context context) {
+        return context.getSharedPreferences(PREFS_NAME + Session.getCurrentUserId(context), Context.MODE_PRIVATE);
     }
 
     // ---------- Helpers for the Profile screen ----------

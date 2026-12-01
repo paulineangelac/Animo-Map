@@ -21,6 +21,7 @@ import java.util.List;
 
 import com.google.android.material.imageview.ShapeableImageView;
 import com.itismob.s02.group5.animomap.R;
+import com.itismob.s02.group5.animomap.data.Session;
 import com.itismob.s02.group5.animomap.ui.auth.LoginActivity;
 import com.itismob.s02.group5.animomap.ui.moderation.ModerationDataSource;
 import com.itismob.s02.group5.animomap.ui.moderation.ModeratorActivity;
@@ -161,9 +162,11 @@ public class ProfileFragment extends Fragment {
     /*
      * Opens the Login screen and clears every screen behind it,
      * so pressing Back after logging out can't return to the app.
-     * Prototype: no account is saved yet, so there's nothing else to clear.
+     * Ends the session first, so the next person can log in with their own account.
      */
     private void logOut() {
+        Session.logOut(requireContext());
+
         Intent intent = new Intent(requireContext(), LoginActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         startActivity(intent);

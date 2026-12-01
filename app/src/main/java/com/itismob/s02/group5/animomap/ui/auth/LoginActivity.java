@@ -24,7 +24,10 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.itismob.s02.group5.animomap.MainActivity;
 import com.itismob.s02.group5.animomap.R;
-import com.itismob.s02.group5.animomap.ui.moderation.UserRole;
+import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.Session;
+import com.itismob.s02.group5.animomap.data.UserAccount;
+import com.itismob.s02.group5.animomap.data.UserRepository;
 
 import java.util.Locale;
 
@@ -57,6 +60,13 @@ public class LoginActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        // Already logged in (and never logged out): skip straight to the app
+        if (Session.isLoggedIn(this)) {
+            openMainApp();
+            return;
+        }
+
         // Light status bar icons, since Animo Map always uses a dark background
         EdgeToEdge.enable(this,
                 SystemBarStyle.dark(Color.TRANSPARENT),
@@ -97,8 +107,7 @@ public class LoginActivity extends AppCompatActivity {
     }
 
     /*
-     * LOG IN: checks the email and password, then opens the main app (Map tab).
-     * Prototype: there is no database yet, so any valid DLSU email can log in.
+     * LOG IN: checks the email and password against the saved accounts, then opens the main app (Map tab).
      */
     private void logIn() {
         String email = etEmail.getText().toString().trim();
@@ -117,17 +126,37 @@ public class LoginActivity extends AppCompatActivity {
             return;
         }
 
-        // Remember if this is the moderator account, so Profile can show the moderator tools
-        UserRole.saveLogin(this, email);
+        // Check the account in the background, so the screen doesn't freeze
+        btnLogin.setEnabled(false);
+        UserRepository users = new UserRepository(this);
+        AnimoMapDatabase.runInBackground(() -> {
+            UserAccount account = users.checkLogin(email, password);
 
+            runOnUiThread(() -> {
+                btnLogin.setEnabled(true);
+                if (account == null) {
+                    // Same message for a wrong email or a wrong password, so nobody can guess who has an account
+                    showError(etPassword, "Email or password is incorrect");
+                    return;
+                }
+                // Remember who logged in (including their role), then open the app
+                Session.logIn(this, account);
+                openMainApp();
+            });
+        });
+    }
+
+    // ---------- Helpers ----------
+
+    /*
+     * Opens the main app. Removes Login from the back stack, so pressing Back in the app won't return here.
+     */
+    private void openMainApp() {
         Intent intent = new Intent(this, MainActivity.class);
-        // Removes Login from the back stack, so pressing Back in the app won't return here
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         startActivity(intent);
         finish();
     }
-
-    // ---------- Helpers ----------
 
     /*
      * Shows a red error on the field and moves the cursor there.
