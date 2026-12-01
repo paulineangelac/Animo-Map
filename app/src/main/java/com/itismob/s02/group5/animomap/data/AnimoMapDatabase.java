@@ -11,8 +11,8 @@ import java.util.concurrent.Executors;
 public class AnimoMapDatabase extends SQLiteOpenHelper {
 
     private static final String DATABASE_NAME = "animomap.db";
-    // 1: users. 2: profiles.
-    private static final int DATABASE_VERSION = 2;
+    // 1: users. 2: profiles. 3: posts and reviews.
+    private static final int DATABASE_VERSION = 3;
 
     private static AnimoMapDatabase instance;
 
@@ -62,6 +62,12 @@ public class AnimoMapDatabase extends SQLiteOpenHelper {
         db.execSQL(ProfilesTable.CREATE_TABLE);
         ProfilesTable.insertDemoProfiles(db);
 
+        // Posts and reviews (My Contributions on Profile)
+        db.execSQL(PostsTable.CREATE_TABLE);
+        PostsTable.insertDemoPosts(db);
+        db.execSQL(ReviewsTable.CREATE_TABLE);
+        ReviewsTable.insertDemoReviews(db);
+
         // Other features add their tables here
     }
 
@@ -75,6 +81,13 @@ public class AnimoMapDatabase extends SQLiteOpenHelper {
         if (oldVersion < 2) {
             db.execSQL(ProfilesTable.CREATE_TABLE);
             ProfilesTable.insertDemoProfiles(db);
+        }
+        // Version 3 adds posts and reviews. Existing accounts and profiles are kept.
+        if (oldVersion < 3) {
+            db.execSQL(PostsTable.CREATE_TABLE);
+            PostsTable.insertDemoPosts(db);
+            db.execSQL(ReviewsTable.CREATE_TABLE);
+            ReviewsTable.insertDemoReviews(db);
         }
     }
 }
