@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.itismob.s02.group5.animomap.MainActivity;
 import com.itismob.s02.group5.animomap.R;
+import com.itismob.s02.group5.animomap.data.Session;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -33,21 +34,24 @@ import static org.hamcrest.CoreMatchers.not;
 @RunWith(AndroidJUnit4.class)
 public class CommunityPostDetailsTest {
     @Test
-    public void feedOpensDetailsAndShowsUpdatedCountAfterComment() {
-        String body = "Post details test without attachments.";
+    public void feedOpensDetailsAndShowsUpdatedCountAfterComment() throws Exception {
+        CommunityTestSupport.signIn(CommunityTestSupport.ALEX);
+        String body = "Post details test without attachments. " + System.currentTimeMillis();
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        long authorId = Session.getCurrentUserId(context);
+        CommunityTestSupport.onDatabase(() -> new CommunityRepository(context).createPost(authorId,
+                CommunityPostType.GENERAL_DISCUSSION, "", body, null, Collections.emptyList()));
         Matcher<View> inPost = isDescendantOfA(allOf(
                 withId(R.id.community_post_card), hasDescendant(withText(body))));
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            scenario.onActivity(activity -> CommunityFeedDataSource.submitPost(
-                    "@alexsantos", "AS", CommunityPostType.GENERAL_DISCUSSION, "", body,
-                    null, Collections.emptyList()));
             onView(withId(R.id.navigation_community)).perform(click());
             onView(withId(R.id.community_filter)).perform(click());
             onView(withText(R.string.community_filter_all)).perform(click());
+            CommunityTestSupport.awaitDatabase();
             onView(allOf(withId(R.id.community_upvote_button), inPost)).perform(click());
 
             onView(withText(body)).perform(click());
+            CommunityTestSupport.awaitDatabase();
             onView(withId(R.id.details_post_description)).check(matches(withText(body)));
             onView(withId(R.id.details_vote_count)).check(matches(withText(
                     context.getResources().getQuantityString(R.plurals.community_upvote_total, 1, 1))));
@@ -61,6 +65,7 @@ public class CommunityPostDetailsTest {
             onView(withId(R.id.post_details_back)).perform(click());
 
             onView(allOf(withId(R.id.community_comments_button), inPost)).perform(click());
+            CommunityTestSupport.awaitDatabase();
             onView(withText(R.string.community_no_comments)).check(matches(isDisplayed()));
             onView(withId(R.id.post_details_comment_input)).perform(replaceText(" \u00a0  "));
             onView(withId(R.id.post_details_send)).perform(click());
@@ -74,6 +79,7 @@ public class CommunityPostDetailsTest {
             onView(withId(R.id.details_comments_heading)).check(matches(
                     withText(context.getString(R.string.community_comments_heading, 1))));
             onView(withId(R.id.post_details_back)).perform(click());
+            CommunityTestSupport.awaitDatabase();
             onView(withId(R.id.community_filter)).check(matches(withText(R.string.community_filter_all)));
             onView(allOf(withId(R.id.community_comments_button), inPost)).check(matches(withText(
                     context.getResources().getQuantityString(R.plurals.community_comments_count, 1, 1))));
@@ -81,20 +87,23 @@ public class CommunityPostDetailsTest {
     }
 
     @Test
-    public void commentsEntryKeepsSortAndDraftThroughRecreation() {
+    public void commentsEntryKeepsSortAndDraftThroughRecreation() throws Exception {
+        CommunityTestSupport.signIn(CommunityTestSupport.ALEX);
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        String postId = CommunityFeedDataSource.getSamplePosts().get(0).getId();
+        long postId = 5;  // The seeded Learning Commons post has comments.
         Intent intent = new Intent(context, CommunityPostDetailsActivity.class)
                 .putExtra(CommunityPostDetailsActivity.EXTRA_POST_ID, postId)
                 .putExtra(CommunityPostDetailsActivity.EXTRA_OPEN_COMMENTS, true);
         try (ActivityScenario<CommunityPostDetailsActivity> scenario = ActivityScenario.launch(intent)) {
+            CommunityTestSupport.awaitDatabase();
             onView(withId(R.id.details_comments_sort))
                     .check(matches(withText(R.string.community_filter_recent))).perform(click());
             onView(withText(R.string.community_comments_oldest)).perform(click());
-            onView(withText("I found a seat here right before my first class."))
-                    .check(matches(isDisplayed()));
+            onView(withId(R.id.details_comments_sort))
+                    .check(matches(withText(R.string.community_comments_oldest)));
             onView(withId(R.id.post_details_comment_input)).perform(replaceText("An unfinished reply."));
             scenario.recreate();
+            CommunityTestSupport.awaitDatabase();
             onView(withId(R.id.post_details_comment_input))
                     .check(matches(withText("An unfinished reply.")));
             onView(withId(R.id.details_comments_sort))

@@ -33,10 +33,12 @@ public class CommunityFeedAdapter extends RecyclerView.Adapter<CommunityFeedAdap
 
     private final Listener listener;
     private final List<CommunityPost> posts = new ArrayList<>();
-    private final Set<String> savedPosts = new HashSet<>();
+    private final Set<Long> savedPosts = new HashSet<>();
 
     public CommunityFeedAdapter(Listener listener) {
         this.listener = listener;
+        setHasStableIds(true);
+        setStateRestorationPolicy(StateRestorationPolicy.PREVENT_WHEN_EMPTY);
     }
 
     public void updatePosts(List<CommunityPost> newPosts) {
@@ -45,14 +47,9 @@ public class CommunityFeedAdapter extends RecyclerView.Adapter<CommunityFeedAdap
         notifyDataSetChanged();
     }
 
-    void refreshPost(String postId) {
-        for (int i = 0; i < posts.size(); i++) {
-            if (posts.get(i).getId().equals(postId)) {
-                // Rebind the same holder so its photo carousel stays in place.
-                notifyItemChanged(i, postId);
-                return;
-            }
-        }
+    @Override
+    public long getItemId(int position) {
+        return posts.get(position).getId();
     }
 
     @NonNull
@@ -69,7 +66,7 @@ public class CommunityFeedAdapter extends RecyclerView.Adapter<CommunityFeedAdap
         Context context = holder.itemView.getContext();
 
         CommunityPostViews.bindAvatar(holder.authorAvatar, holder.authorPhoto,
-                post.getAuthorInitials(), post.getAvatarResourceId(), null);
+                post.getAuthorInitials(), 0, post.getAuthorPhotoUri());
         holder.authorName.setText(post.getAuthorName());
         holder.postMeta.setText(getPostMeta(context, post));
         CommunityPostViews.bindLocation(holder.locationLabel, post);
@@ -80,8 +77,8 @@ public class CommunityFeedAdapter extends RecyclerView.Adapter<CommunityFeedAdap
 
         holder.photos.bind(post, index -> listener.onPhotoSelected(post, index));
 
-        boolean isUpvoted = CommunityFeedDataSource.isUpvoted(post);
-        int voteCount = CommunityFeedDataSource.getDisplayedVoteCount(post);
+        boolean isUpvoted = post.isUpvoted();
+        int voteCount = post.getUpvoteCount();
         holder.upvoteButton.setText(context.getString(R.string.community_vote_count, voteCount));
         holder.upvoteButton.setSelected(isUpvoted);
         TextViewCompat.setCompoundDrawableTintList(holder.upvoteButton,
@@ -89,7 +86,7 @@ public class CommunityFeedAdapter extends RecyclerView.Adapter<CommunityFeedAdap
                         isUpvoted ? R.color.accent_teal : R.color.text_secondary)));
         holder.upvoteButton.setContentDescription(context.getString(
                 R.string.community_vote_accessibility, voteCount));
-        int commentCount = post.getCommentCount();
+        int commentCount = post.getCommentCount() + SessionComments.get(post.getId()).size();
         String commentLabel = context.getResources().getQuantityString(
                 R.plurals.community_comments_count, commentCount, commentCount);
         holder.commentsButton.setText(commentLabel);
@@ -115,7 +112,7 @@ public class CommunityFeedAdapter extends RecyclerView.Adapter<CommunityFeedAdap
 
         // Tapping the author's picture or name opens their profile (View Other User Profiles)
         View.OnClickListener openAuthorProfile = view ->
-                OtherProfileActivity.open(context, post.getAuthorName());
+                OtherProfileActivity.open(context, post.getAuthorId());
         holder.authorAvatar.setOnClickListener(openAuthorProfile);
         holder.authorPhoto.setOnClickListener(openAuthorProfile);
         holder.authorName.setOnClickListener(openAuthorProfile);

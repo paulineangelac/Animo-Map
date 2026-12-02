@@ -20,6 +20,7 @@ import androidx.lifecycle.ViewModelProvider;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.snackbar.Snackbar;
 import com.itismob.s02.group5.animomap.R;
+import com.itismob.s02.group5.animomap.data.Session;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -27,6 +28,7 @@ import java.util.List;
 
 public class CreateCommunityPostActivity extends AppCompatActivity {
     static final String EXTRA_POST_ID = "community.post_id";
+    static final String EXTRA_IS_RECOMMENDATION = "community.post_is_recommendation";
     private static final String STATE_TYPE = "post_type";
 
     private View root;
@@ -40,7 +42,7 @@ public class CreateCommunityPostActivity extends AppCompatActivity {
     private DraftPhotoViewModel draftPhotos;
     private CommunityPostType postType;
     private PostLocation location;
-    private boolean submitted;
+    private View submitButton;
 
     private final ActivityResultLauncher<PickVisualMediaRequest> photoPicker =
             registerForActivityResult(new ActivityResultContracts.PickMultipleVisualMedia(
@@ -76,6 +78,7 @@ public class CreateCommunityPostActivity extends AppCompatActivity {
         photoScroll = findViewById(R.id.create_post_photo_scroll);
         locationPreview = findViewById(R.id.create_post_location_preview);
         locationLabel = findViewById(R.id.create_post_location_label);
+        submitButton = findViewById(R.id.create_post_submit);
         draftPhotos = new ViewModelProvider(this).get(DraftPhotoViewModel.class);
 
         if (state != null) {
@@ -86,11 +89,12 @@ public class CreateCommunityPostActivity extends AppCompatActivity {
         }
 
         setupCategories();
-        showCategory();
         draftPhotos.previews().observe(this, this::showPhotoPreviews);
+        submitButton.setEnabled(!draftPhotos.isPublishing());
+        draftPhotos.publishResult().observe(this, this::onPublishFinished);
         showLocation();
         findViewById(R.id.create_post_back).setOnClickListener(view -> finish());
-        findViewById(R.id.create_post_submit).setOnClickListener(view -> submit());
+        submitButton.setOnClickListener(view -> submit());
         findViewById(R.id.create_post_add_photos).setOnClickListener(view -> openPhotoPicker());
         findViewById(R.id.create_post_add_location).setOnClickListener(view -> openLocationPicker());
         locationLabel.setOnClickListener(view -> openLocationPicker());
@@ -120,9 +124,11 @@ public class CreateCommunityPostActivity extends AppCompatActivity {
     }
 
     private void showCategory() {
-        int visibility = postType == CommunityPostType.POI_RECOMMENDATION ? View.VISIBLE : View.GONE;
-        poiHelper.setVisibility(visibility);
-        placeName.setVisibility(visibility);
+        boolean recommendation = postType == CommunityPostType.POI_RECOMMENDATION;
+        poiHelper.setVisibility(recommendation ? View.VISIBLE : View.GONE);
+        placeName.setVisibility(recommendation || location != null && location.isPin()
+                ? View.VISIBLE : View.GONE);
+        placeName.setHint(recommendation ? R.string.community_place_name : R.string.community_pin_name);
     }
 
     private void openPhotoPicker() {
@@ -196,16 +202,23 @@ public class CreateCommunityPostActivity extends AppCompatActivity {
     private void showLocation() {
         locationPreview.setVisibility(location == null ? View.GONE : View.VISIBLE);
         locationLabel.setText(location == null ? null : location.label(this));
+        showCategory();
     }
 
     private void submit() {
-        if (submitted) return;
-        String body = CommunityFeedDataSource.trimDraftText(description.getText().toString());
-        String title = CommunityFeedDataSource.trimDraftText(placeName.getText().toString());
-        int error = CommunityFeedDataSource.validateDraft(postType, body, title, location != null);
+        if (draftPhotos.isPublishing()) return;
+        long userId = Session.getCurrentUserId(this);
+        if (userId == Session.NO_USER) {
+            showFeedback(getString(R.string.community_sign_in_to_post));
+            return;
+        }
+        String body = description.getText().toString();
+        String name = placeName.getText().toString();
+        int error = CommunityDraft.validate(postType, body, name, location);
         if (error != 0) {
             if (error == R.string.community_require_description) description.requestFocus();
-            if (error == R.string.community_require_place_name) placeName.requestFocus();
+            if (error == R.string.community_require_place_name
+                    || error == R.string.community_require_pin_name) placeName.requestFocus();
             showFeedback(getString(error));
             return;
         }
@@ -220,12 +233,20 @@ public class CreateCommunityPostActivity extends AppCompatActivity {
             }
             photos.add(photo.image);
         }
-        submitted = true;
-        CommunityPost post = CommunityFeedDataSource.submitPost(
-                getString(R.string.profile_sample_username),
-                getString(R.string.community_prototype_initials), postType,
-                title, body, location, photos);
-        setResult(RESULT_OK, new Intent().putExtra(EXTRA_POST_ID, post.getId()));
+        submitButton.setEnabled(false);
+        draftPhotos.publish(this, userId, postType, name, body, location, photos);
+    }
+
+    private void onPublishFinished(Long postId) {
+        if (postId == null) return;
+        draftPhotos.clearPublishResult();
+        if (postId == DraftPhotoViewModel.PUBLISH_FAILED) {
+            submitButton.setEnabled(true);
+            showFeedback(getString(R.string.community_post_save_failed));
+            return;
+        }
+        setResult(RESULT_OK, new Intent().putExtra(EXTRA_POST_ID, postId.longValue())
+                .putExtra(EXTRA_IS_RECOMMENDATION, draftPhotos.isPublishingRecommendation()));
         finish();
     }
 }

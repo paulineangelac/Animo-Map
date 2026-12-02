@@ -3,8 +3,8 @@
 **(PROJECT\_DESCRIPTION.md)**
 
 1. **PROJECT OVERVIEW**  
-   Animo Map is a proposed Android application for DLSU Manila students. It combines campus navigation, place reviews, student recommendations, and private groups in one app. The first version will be a working multi-user application. Detailed indoor directions will cover a small set of buildings mapped by the project team. Other buildings can still appear on the map as destinations.  
-   The application will also provide a community platform where students can share campus-related posts, discover recommended places, and interact with other students through comments and upvotes. To maintain the quality and reliability of publicly displayed content, community posts and proposed map locations will undergo moderator review before publication.  
+    Animo Map is an Android application for DLSU Manila students that combines campus mapping, place discovery, student recommendations, community discussions, and private groups.
+    The application supports multiple student accounts on a single device for demonstration and testing. Each account maintains its own profile and associated contributions. Application data is stored locally using SQLite. Cross-device data synchronization and real-time sharing are not supported in the current version.
      
 2. **INTENDED USERS**  
 * Students: Students with verified DLSU email accounts can use the application's map, search for destinations, get directions, rate and review places, participate in community discussions, submit recommendations, and create or join private groups.  
@@ -36,15 +36,11 @@
 * Get indoor directions if its building is covered by the pilot map.  
 * Classroom availability is not shown.  
   **3.4 Ratings and reviews**  
-* Food places: overall experience, rated from 1 (poor) to 5 (excellent).  
-* Study, waiting, and hangout areas: comfort, noise level, and temperature.  
-* Restrooms: comfort, privacy, and cleanliness.  
-* Allow students to submit written reviews for applicable locations.  
-* Place pages show written reviews, the number of ratings, and average scores.  
-* Allow users to browse reviews by sorting them according to Most Recent, Most Relevant, and All Time.  
-* Ratings and reviews are available for existing public map locations and verified, moderator-approved community-recommended locations.
-
-  For noise, 1 means quiet and 5 means loud. For temperature, 1 means cold and 5 means hot. These scores describe the place's conditions.
+* Students can rate public map locations using one overall rating from 1 to 5 stars.
+* Students can submit an optional written review alongside their rating.  
+* Each student can submit one review per place and edit their existing review.
+* Place pages display the average star rating, total number of reviews, and submitted written reviews.
+* Reviews can be sorted by Most Recent, Most Relevant, and All Time, where supported.
 
   **3.5 Student forum and recommended places**
 
@@ -98,35 +94,33 @@
 
 5. **OUT OF SCOPE FOR THE FIRST VERSION**  
 * Live classroom availability.  
-* Indoor directions for every DLSU Manila building.  
+* Full indoor navigation, including detailed paths through corridors, stairs, elevators, and individual floors, is not included in the current implementation.
 * Automatic detection of a student's exact indoor location.  
 * Background or always-on location tracking.  
 * Fitness activity recording and route history.  
 * Wi-Fi coverage ratings.  
 * Automatic addition of popular posts to the map without moderator verification.  
 * Walking times based on live crowd levels.
+* Cross-device data synchronization and real-time multi-device communication.
+* Live campus presence sharing and background location updates.
+* 
 
 6. **SUCCESS CRITERIA**  
-* A student can find a classroom in a pilot building and compare available routes and walking times.  
-* A student can find and review a food place, restroom, or waiting area.  
-* A student can search for locations and browse map markers using category filters.  
-* A student can create and immediately publish a community post under the available categories.
-* A student can view their own community posts through their profile.
-* Students can report inappropriate community content for moderator review. 
-* Moderators can review reported content and take appropriate action.
-* A student recommendation becomes a public map point only after moderator approval and location verification.  
-* Students can view the map approval status of their submitted New Place Recommendations.
-* Students can discover recently added places and popular hotspots through the map.  
-* Students can interact with community posts through comments and upvotes.  
-* Students can create and edit their profiles, use unique usernames, and view other students' public profiles.  
-* Students can create or join private groups and view their group members.  
-* Students on different devices can join a private group and see a member's building when that member chooses to share it.  
-* Turning sharing off or closing the app stops further location updates.
+* Students can browse and search campus locations using the interactive map. 
+* Students can view available building, classroom, and place information. 
+* Students can access basic route previews where supported, with sample routes clearly identified. 
+* Students can create and use multiple accounts on the same device. 
+* Students can create, view, and edit their profiles. 
+* Students can submit overall 1–5-star place ratings and written reviews. 
+* Students can create community posts, attach photos, and interact through comments and upvotes. 
+* Students can save posts and report inappropriate content. 
+* Moderators can review reports and take appropriate moderation actions. 
+* Student-recommended locations can undergo moderator approval before appearing as public map locations. 
+* Students can create or join private groups and view their group members.
+* Saved application data remains available after closing and reopening the application on the same device.
 
 7. **PROJECT ASSUMPTIONS**  
-* The team may decide to choose pilot buildings it can accurately survey and is allowed to map.  
-* Nearby food places will be shown as destinations, but directions inside those establishments are not required.  
-* The team will decide the exact DLSU email verification method during technical design.  
+* Nearby food places will be shown as destinations, but directions inside those establishments are not required.
 * The team will determine the criteria for identifying popular hotspots based on recent community engagement.  
 * Moderators will review community submissions and verify proposed locations before they are made publicly available on the map.  
 * The application will use Mapbox for its interactive map and supported outdoor walking route services. Custom campus location data and indoor navigation paths will be provided by the project team.

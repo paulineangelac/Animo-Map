@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -25,15 +26,17 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.snackbar.Snackbar;
 import com.itismob.s02.group5.animomap.R;
+import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.Session;
 
 import java.util.List;
 
 public class CommunityFragment extends Fragment {
     private static final String STATE_FILTER = "filter";
-    private static final String STATE_UPVOTES = "upvotes";
-
-    private CommunityFeedDataSource.Category selectedCategory =
-            CommunityFeedDataSource.Category.RECENT;
+    private CommunityRepository.Filter selectedCategory = CommunityRepository.Filter.RECENT;
+    private CommunityRepository repository;
+    private int feedRequest;
+    private long pendingPostId = -1;
     private CommunityFeedAdapter adapter;
     private RecyclerView recyclerView;
     private TextView emptyState;
@@ -45,16 +48,13 @@ public class CommunityFragment extends Fragment {
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
                 Intent data = result.getData();
                 if (result.getResultCode() != Activity.RESULT_OK || data == null) return;
-                String postId = data.getStringExtra(CreateCommunityPostActivity.EXTRA_POST_ID);
-                onPostPublished(postId);
-            });
-
-    private final ActivityResultLauncher<Intent> details =
-            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
-                Intent data = result.getData();
-                if (result.getResultCode() == Activity.RESULT_OK && data != null && getView() != null) {
-                    adapter.refreshPost(data.getStringExtra(CommunityPostDetailsActivity.EXTRA_POST_ID));
+                pendingPostId = data.getLongExtra(CreateCommunityPostActivity.EXTRA_POST_ID, -1);
+                if (selectedCategory == CommunityRepository.Filter.POI_CANDIDATES
+                        && !data.getBooleanExtra(CreateCommunityPostActivity.EXTRA_IS_RECOMMENDATION, false)) {
+                    selectedCategory = CommunityRepository.Filter.RECENT;
                 }
+                if (getView() != null) showSelectedCategory();
+                showMessage(R.string.community_post_published);
             });
 
     public CommunityFragment() {
@@ -74,10 +74,9 @@ public class CommunityFragment extends Fragment {
 
         if (savedInstanceState != null) {
             String filter = savedInstanceState.getString(STATE_FILTER);
-            if (filter != null) selectedCategory = CommunityFeedDataSource.Category.valueOf(filter);
-            List<String> upvotes = savedInstanceState.getStringArrayList(STATE_UPVOTES);
-            if (upvotes != null) CommunityFeedDataSource.restoreSessionUpvotes(upvotes);
+            if (filter != null) selectedCategory = CommunityRepository.Filter.valueOf(filter);
         }
+        repository = new CommunityRepository(requireContext());
         recyclerView = view.findViewById(R.id.community_recycler);
         emptyState = view.findViewById(R.id.community_empty_state);
         filterControl = view.findViewById(R.id.community_filter);
@@ -101,12 +100,7 @@ public class CommunityFragment extends Fragment {
 
             @Override
             public void onUpvoteToggled(CommunityPost post) {
-                CommunityFeedDataSource.toggleUpvote(post);
-                if (selectedCategory == CommunityFeedDataSource.Category.RECOMMENDED) {
-                    showSelectedCategory();
-                } else {
-                    adapter.refreshPost(post.getId());
-                }
+                toggleVote(post.getId());
             }
 
             @Override
@@ -123,54 +117,98 @@ public class CommunityFragment extends Fragment {
                 v -> composer.launch(new Intent(requireContext(), CreateCommunityPostActivity.class)));
         filterControl.setOnClickListener(v -> showFilterMenu());
 
-        showSelectedCategory();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (!isHidden()) showSelectedCategory();
+    }
+
+    @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (!hidden && isResumed() && getView() != null) showSelectedCategory();
     }
 
     @Override
     public void onSaveInstanceState(@NonNull Bundle state) {
         super.onSaveInstanceState(state);
         state.putString(STATE_FILTER, selectedCategory.name());
-        state.putStringArrayList(STATE_UPVOTES, CommunityFeedDataSource.getSessionUpvotes());
     }
 
     private void openDetails(CommunityPost post, boolean openComments) {
         Intent intent = new Intent(requireContext(), CommunityPostDetailsActivity.class)
                 .putExtra(CommunityPostDetailsActivity.EXTRA_POST_ID, post.getId())
                 .putExtra(CommunityPostDetailsActivity.EXTRA_OPEN_COMMENTS, openComments);
-        details.launch(intent);
+        startActivity(intent);
     }
 
-    private void onPostPublished(String postId) {
-        CommunityPost post = CommunityFeedDataSource.findPost(postId);
-        if (post == null || getView() == null) return;
-        if (selectedCategory == CommunityFeedDataSource.Category.POI_CANDIDATES
-                && !post.isPoiCandidate()) {
-            selectedCategory = CommunityFeedDataSource.Category.RECENT;
-        }
-        List<CommunityPost> visiblePosts = showSelectedCategory();
-        for (int i = 0; i < visiblePosts.size(); i++) {
-            if (postId.equals(visiblePosts.get(i).getId())) {
-                recyclerView.scrollToPosition(i);
-                break;
+    private void toggleVote(long postId) {
+        Activity activity = requireActivity();
+        View requestedView = getView();
+        long userId = Session.getCurrentUserId(activity);
+        AnimoMapDatabase.runInBackground(() -> {
+            boolean updated;
+            try {
+                updated = repository.toggleVote(postId, userId);
+            } catch (RuntimeException e) {
+                Log.e("CommunityFeed", "Could not update a vote", e);
+                updated = false;
             }
-        }
-        showMessage(R.string.community_post_published);
+            boolean success = updated;
+            activity.runOnUiThread(() -> {
+                if (getView() != requestedView) return;
+                if (!success) showMessage(R.string.community_vote_failed);
+                showSelectedCategory();
+            });
+        });
     }
 
-    private List<CommunityPost> showSelectedCategory() {
-        MenuItem selectedOption = filterOptions.findItem(selectedCategory.menuItemId);
+    private void showSelectedCategory() {
+        View requestedView = getView();
+        if (requestedView == null) return;
+        Activity activity = requireActivity();
+        long userId = Session.getCurrentUserId(activity);
+        CommunityRepository.Filter filter = selectedCategory;
+        int request = ++feedRequest;
+        MenuItem selectedOption = filterOptions.findItem(filter.menuItemId);
         selectedOption.setChecked(true);
         filterControl.setText(selectedOption.getTitle());
-        reviewNotice.setVisibility(selectedCategory == CommunityFeedDataSource.Category.POI_CANDIDATES
+        reviewNotice.setVisibility(filter == CommunityRepository.Filter.POI_CANDIDATES
                 ? View.VISIBLE : View.GONE);
 
-        List<CommunityPost> visiblePosts = CommunityFeedDataSource.getVisiblePosts(selectedCategory);
-        adapter.updatePosts(visiblePosts);
+        AnimoMapDatabase.runInBackground(() -> {
+            try {
+                List<CommunityPost> posts = repository.loadFeed(userId, filter);
+                activity.runOnUiThread(() -> {
+                    if (request == feedRequest && getView() == requestedView) showPosts(posts);
+                });
+            } catch (RuntimeException e) {
+                Log.e("CommunityFeed", "Could not load posts", e);
+                activity.runOnUiThread(() -> {
+                    if (request == feedRequest && getView() == requestedView) {
+                        showMessage(R.string.community_load_failed);
+                    }
+                });
+            }
+        });
+    }
 
-        boolean isEmpty = visiblePosts.isEmpty();
+    private void showPosts(List<CommunityPost> posts) {
+        adapter.updatePosts(posts);
+        boolean isEmpty = posts.isEmpty();
         emptyState.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
         recyclerView.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
-        return visiblePosts;
+        if (pendingPostId > 0) {
+            for (int i = 0; i < posts.size(); i++) {
+                if (posts.get(i).getId() == pendingPostId) {
+                    recyclerView.scrollToPosition(i);
+                    break;
+                }
+            }
+            pendingPostId = -1;
+        }
     }
 
     private void showFilterMenu() {
@@ -203,7 +241,7 @@ public class CommunityFragment extends Fragment {
     }
 
     private void selectFilter(int itemId) {
-        for (CommunityFeedDataSource.Category category : CommunityFeedDataSource.Category.values()) {
+        for (CommunityRepository.Filter category : CommunityRepository.Filter.values()) {
             if (category.menuItemId == itemId) {
                 selectedCategory = category;
                 showSelectedCategory();

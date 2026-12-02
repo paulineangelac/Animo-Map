@@ -1,0 +1,263 @@
+package com.itismob.s02.group5.animomap.ui.community;
+
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.PostPhotosTable;
+import com.itismob.s02.group5.animomap.data.PostsTable;
+import com.itismob.s02.group5.animomap.data.Session;
+import com.itismob.s02.group5.animomap.ui.map.MapPlace;
+import com.itismob.s02.group5.animomap.ui.moderation.ModerationRepository;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+import static com.itismob.s02.group5.animomap.ui.community.CommunityTestSupport.context;
+import static com.itismob.s02.group5.animomap.ui.community.CommunityTestSupport.ALEX;
+import static com.itismob.s02.group5.animomap.ui.community.CommunityTestSupport.MIKA;
+import static com.itismob.s02.group5.animomap.ui.community.CommunityTestSupport.MODERATOR;
+import static com.itismob.s02.group5.animomap.ui.community.CommunityTestSupport.onDatabase;
+import static com.itismob.s02.group5.animomap.ui.community.CommunityTestSupport.signIn;
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+import static org.junit.Assume.assumeTrue;
+
+@RunWith(AndroidJUnit4.class)
+public class CommunityRepositoryTest {
+
+    /** Run "write", force-stop the app, then run "read" with the same restartRun argument. */
+    @Test
+    public void survivesAnAppProcessRestart() throws Exception {
+        String phase = InstrumentationRegistry.getArguments().getString("restartPhase");
+        String run = InstrumentationRegistry.getArguments().getString("restartRun");
+        assumeTrue(run != null && ("write".equals(phase) || "read".equals(phase)));
+        String alexBody = "Community restart " + run + " from Alex.";
+        String mikaBody = "Community restart " + run + " from Mika.";
+        CommunityRepository repository = new CommunityRepository(context);
+
+        if ("write".equals(phase)) {
+            signIn(ALEX);
+            long alex = Session.getCurrentUserId(context);
+            long alexPost = onDatabase(() -> {
+                MapPlace place = repository.loadPlaces().stream()
+                        .filter(item -> "henry_sy".equals(item.getId()))
+                        .findFirst().orElseThrow(AssertionError::new);
+                return repository.createPost(alex, CommunityPostType.CAMPUS_UPDATES,
+                        "", alexBody, PostLocation.fromPlace(place), Collections.emptyList());
+            });
+            signIn(MIKA);
+            long mika = Session.getCurrentUserId(context);
+            onDatabase(() -> {
+                repository.createPost(mika, CommunityPostType.POI_RECOMMENDATION, "Restart test pin",
+                        mikaBody, PostLocation.pin(context, 14.56432, 120.99320),
+                        Arrays.asList(photo(Color.GREEN), photo(Color.BLUE)));
+                assertTrue(repository.toggleVote(alexPost, mika));
+                return null;
+            });
+            return;
+        }
+
+        long viewer = Session.getCurrentUserId(context);
+        assertEquals(MIKA, viewer);
+        List<CommunityPost> posts = onDatabase(() -> repository.loadFeed(viewer,
+                CommunityRepository.Filter.RECENT));
+        CommunityPost alexPost = findByBody(posts, alexBody);
+        CommunityPost mikaPost = findByBody(posts, mikaBody);
+        try {
+            assertEquals(ALEX, alexPost.getAuthorId());
+            assertEquals("henry_sy", alexPost.getLocation().placeId);
+            assertEquals(MIKA, mikaPost.getAuthorId());
+            assertTrue(alexPost.isUpvoted());
+            assertEquals(1, alexPost.getUpvoteCount());
+            CommunityPost details = onDatabase(() -> repository.loadPost(mikaPost.getId(), viewer));
+            assertEquals("Restart test pin", details.getLocation().name);
+            assertEquals(2, details.getPhotos().size());
+            assertPhotoColor(details.getPhotos().get(0), Color.GREEN);
+            assertPhotoColor(details.getPhotos().get(1), Color.BLUE);
+        } finally {
+            deletePost(alexPost.getId());
+            deletePost(mikaPost.getId());
+        }
+    }
+
+    @Test
+    public void twoAccountsSeePostsPhotosAndTheirOwnVotesAfterReopeningDatabase() throws Exception {
+        CommunityRepository repository = new CommunityRepository(context);
+        signIn(ALEX);
+        long alex = Session.getCurrentUserId(context);
+        long first = onDatabase(() -> repository.createPost(alex, CommunityPostType.CAMPUS_UPDATES,
+                "", "Alex's campus update.", null, Collections.emptyList()));
+
+        signIn(MIKA);
+        long mika = Session.getCurrentUserId(context);
+        long second = onDatabase(() -> repository.createPost(mika, CommunityPostType.POI_RECOMMENDATION,
+                "Shaded study nook", "Two tables and a bench.",
+                PostLocation.pin(context, 14.56432, 120.99320),
+                Arrays.asList(photo(Color.GREEN), photo(Color.BLUE))));
+        try {
+            onDatabase(() -> {
+                assertTrue(repository.toggleVote(first, alex));
+                assertTrue(repository.toggleVote(first, mika));
+                assertTrue(repository.toggleVote(second, mika));
+                AnimoMapDatabase.getInstance(context).close();
+
+                CommunityRepository reopened = new CommunityRepository(context);
+                CommunityPost firstPost = reopened.loadPost(first, mika);
+                CommunityPost secondPost = reopened.loadPost(second, alex);
+                assertEquals(alex, firstPost.getAuthorId());
+                assertEquals(mika, secondPost.getAuthorId());
+                assertEquals("Shaded study nook", secondPost.getTitle());
+                assertEquals("Shaded study nook", secondPost.getLocation().name);
+                assertNull(secondPost.getLocation().placeId);
+                assertEquals(14.56432, secondPost.getLocation().latitude, 0);
+                assertEquals(120.99320, secondPost.getLocation().longitude, 0);
+                assertEquals(PostsTable.STATUS_PENDING, secondPost.getMapStatus());
+                assertEquals(2, secondPost.getPhotos().size());
+                assertPhotoColor(secondPost.getPhotos().get(0), Color.GREEN);
+                assertPhotoColor(secondPost.getPhotos().get(1), Color.BLUE);
+
+                assertTrue(firstPost.isUpvoted());
+                assertFalse(secondPost.isUpvoted());
+                assertEquals(2, firstPost.getUpvoteCount());
+                List<CommunityPost> popular = reopened.loadFeed(alex, CommunityRepository.Filter.RECOMMENDED);
+                assertTrue(indexOf(popular, first) < indexOf(popular, second));
+                assertTrue(reopened.toggleVote(first, mika));
+                assertFalse(reopened.loadPost(first, mika).isUpvoted());
+                assertTrue(reopened.loadPost(first, alex).isUpvoted());
+                popular = reopened.loadFeed(alex, CommunityRepository.Filter.RECOMMENDED);
+                assertTrue(indexOf(popular, second) < indexOf(popular, first));
+                return null;
+            });
+        } finally {
+            deletePost(first);
+            deletePost(second);
+        }
+    }
+
+    @Test
+    public void removedPostIsExcludedFromFeedAndLookup() throws Exception {
+        signIn(ALEX);
+        long student = Session.getCurrentUserId(context);
+        CommunityRepository repository = new CommunityRepository(context);
+        long post = onDatabase(() -> repository.createPost(student, CommunityPostType.CAMPUS_TIPS,
+                "", "Moderation visibility fixture.", null, Collections.emptyList()));
+        try {
+            onDatabase(() -> {
+                ModerationRepository moderation = new ModerationRepository(context);
+                assertEquals(ModerationRepository.ReportResult.SUBMITTED,
+                        moderation.submitReport(post, student, "Test report"));
+                assertEquals(ModerationRepository.DecisionResult.DONE,
+                        moderation.removePost(post, MODERATOR));
+                assertNull(repository.loadPost(post, student));
+                for (CommunityRepository.Filter filter : CommunityRepository.Filter.values()) {
+                    for (CommunityPost item : repository.loadFeed(student, filter)) {
+                        assertTrue(item.getId() != post);
+                    }
+                }
+                assertFalse(repository.toggleVote(post, student));
+                return null;
+            });
+        } finally {
+            deletePost(post);
+        }
+    }
+
+    @Test
+    public void failedAttachmentAndFailedInsertLeaveNoPartialPostOrPhoto() throws Exception {
+        signIn(ALEX);
+        long student = Session.getCurrentUserId(context);
+        onDatabase(() -> {
+            CommunityRepository repository = new CommunityRepository(context);
+            File directory = new File(context.getFilesDir(), PostPhotosTable.PHOTO_FOLDER);
+            String[] originalFiles = listPhotoNames(directory);
+            int originalSize = repository.loadFeed(student, CommunityRepository.Filter.RECENT).size();
+            try {
+                repository.createPost(student, CommunityPostType.CAMPUS_TIPS, "", "Failed photo.",
+                        null, Arrays.asList(photo(Color.BLUE), new byte[0]));
+                fail("Expected the attachment save to fail");
+            } catch (IOException expected) {
+                assertArrayEquals(originalFiles, listPhotoNames(directory));
+            }
+
+            MapPlace missing = new MapPlace("missing_test_place", "Missing place", "", "",
+                    MapPlace.Category.BUILDING, 14.56, 120.99, true);
+            try {
+                repository.createPost(student, CommunityPostType.CAMPUS_TIPS, "", "Invalid place.",
+                        PostLocation.fromPlace(missing), Collections.singletonList(photo(Color.BLUE)));
+                fail("Expected the database to reject the missing place");
+            } catch (android.database.sqlite.SQLiteConstraintException expected) {
+                assertArrayEquals(originalFiles, listPhotoNames(directory));
+            }
+            assertEquals(originalSize, repository.loadFeed(student, CommunityRepository.Filter.RECENT).size());
+            return null;
+        });
+    }
+
+    private int indexOf(List<CommunityPost> posts, long postId) {
+        for (int i = 0; i < posts.size(); i++) {
+            if (posts.get(i).getId() == postId) return i;
+        }
+        throw new AssertionError("Post not found in the feed: " + postId);
+    }
+
+    private CommunityPost findByBody(List<CommunityPost> posts, String body) {
+        for (CommunityPost post : posts) {
+            if (body.equals(post.getDescription())) return post;
+        }
+        throw new AssertionError("Post was not saved: " + body);
+    }
+
+    private byte[] photo(int color) {
+        Bitmap bitmap = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888);
+        bitmap.eraseColor(color);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes);
+        bitmap.recycle();
+        return bytes.toByteArray();
+    }
+
+    private void assertPhotoColor(File file, int color) {
+        assertTrue(file.isFile());
+        assertEquals(new File(context.getFilesDir(), PostPhotosTable.PHOTO_FOLDER), file.getParentFile());
+        Bitmap bitmap = BitmapFactory.decodeFile(file.getPath());
+        assertNotNull(bitmap);
+        assertEquals(color, bitmap.getPixel(0, 0));
+        bitmap.recycle();
+    }
+
+    private String[] listPhotoNames(File directory) {
+        String[] names = directory.list();
+        if (names == null) return new String[0];
+        Arrays.sort(names);
+        return names;
+    }
+
+    private void deletePost(long postId) throws Exception {
+        onDatabase(() -> {
+            CommunityPost post = new CommunityRepository(context).loadPost(postId, Session.NO_USER);
+            if (post != null) {
+                for (File photo : post.getPhotos()) photo.delete();
+            }
+            AnimoMapDatabase.getInstance(context).getWritableDatabase().delete(PostsTable.TABLE_NAME,
+                    PostsTable.COLUMN_ID + " = ?", new String[]{String.valueOf(postId)});
+            return null;
+        });
+    }
+}

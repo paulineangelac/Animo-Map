@@ -26,6 +26,7 @@ import com.itismob.s02.group5.animomap.R;
 import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
 import com.itismob.s02.group5.animomap.data.Session;
 
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -129,7 +130,7 @@ public class OtherProfileActivity extends AppCompatActivity {
                     posts = contributions.loadPublicPostsByUsername(sample.getUsername());
                 } else {
                     user = sample;
-                    posts = OtherUsersDataSource.getPostsBy(authorName);
+                    posts = Collections.emptyList();
                 }
             }
 
