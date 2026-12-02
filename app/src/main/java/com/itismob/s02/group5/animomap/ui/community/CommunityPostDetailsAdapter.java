@@ -29,22 +29,24 @@ final class CommunityPostDetailsAdapter extends RecyclerView.Adapter<RecyclerVie
     private static final int COMMENT = 2;
     private static final int HEADER_COUNT = 2;
 
-    private final CommunityPost post;
+    private CommunityPost post;
     private final UserProfile profile;
     private final View.OnClickListener onSort;
     private final View.OnClickListener onReport;
+    private final View.OnClickListener onVote;
     private List<CommunityComment> comments = Collections.emptyList();
     private boolean newestFirst = true;
 
-    CommunityPostDetailsAdapter(CommunityPost post, UserProfile profile,
-                                View.OnClickListener onSort, View.OnClickListener onReport) {
-        this.post = post;
+    CommunityPostDetailsAdapter(UserProfile profile, View.OnClickListener onSort,
+                                View.OnClickListener onReport, View.OnClickListener onVote) {
         this.profile = profile;
         this.onSort = onSort;
         this.onReport = onReport;
+        this.onVote = onVote;
     }
 
-    void showComments(List<CommunityComment> comments, boolean newestFirst) {
+    void showContent(CommunityPost post, List<CommunityComment> comments, boolean newestFirst) {
+        this.post = post;
         this.comments = comments;
         this.newestFirst = newestFirst;
         notifyDataSetChanged();
@@ -115,6 +117,11 @@ final class CommunityPostDetailsAdapter extends RecyclerView.Adapter<RecyclerVie
         int voteCount = post.getUpvoteCount();
         holder.votes.setText(context.getResources().getQuantityString(
                 R.plurals.community_upvote_total, voteCount, voteCount));
+        holder.votes.setSelected(post.isUpvoted());
+        holder.votes.setOnClickListener(onVote);
+        holder.votes.setContentDescription(context.getString(post.isUpvoted()
+                ? R.string.community_undo_vote_accessibility : R.string.community_vote_accessibility,
+                voteCount));
         int voteColor = post.isUpvoted()
                 ? R.color.accent_teal : R.color.text_secondary;
         TextViewCompat.setCompoundDrawableTintList(holder.votes,

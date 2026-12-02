@@ -63,6 +63,7 @@ public class AnimoMapDatabaseTest {
         assertEquals(6, count(db, GroupsTable.TABLE_NAME));
         assertEquals(19, count(db, GroupMembersTable.TABLE_NAME));
         assertEquals(0, count(db, PostPhotosTable.TABLE_NAME));
+        assertEquals(0, count(db, SavedPostsTable.TABLE_NAME));
         assertEquals(1, DatabaseUtils.queryNumEntries(db, UsersTable.TABLE_NAME,
                 UsersTable.COLUMN_ROLE + " = ?", new String[]{UsersTable.ROLE_MODERATOR}));
         assertEquals(2, DatabaseUtils.queryNumEntries(db, PlacesTable.TABLE_NAME,
@@ -161,6 +162,34 @@ public class AnimoMapDatabaseTest {
             assertEquals(PlacesTable.DEMO_LUGAW_STALL, cursor.getString(0));
             assertEquals(1, cursor.getInt(1));
         }
+        assertNoBrokenLinks(db);
+    }
+
+    @Test
+    public void upgradeFromVersion4_addsPrivateBookmarksAndPreservesData() {
+        // Version 4 has exactly the current tables except for bookmarks.
+        SQLiteDatabase old = openTestDatabase();
+        long postCount = count(old, PostsTable.TABLE_NAME);
+        long commentCount = count(old, CommentsTable.TABLE_NAME);
+        long voteCount = count(old, PostVotesTable.TABLE_NAME);
+        long reportCount = count(old, ReportsTable.TABLE_NAME);
+        old.execSQL("DROP TABLE " + SavedPostsTable.TABLE_NAME);
+        old.setVersion(4);
+        database.close();
+
+        SQLiteDatabase db = openTestDatabase();
+        assertEquals(5, db.getVersion());
+        assertEquals(postCount, count(db, PostsTable.TABLE_NAME));
+        assertEquals(commentCount, count(db, CommentsTable.TABLE_NAME));
+        assertEquals(voteCount, count(db, PostVotesTable.TABLE_NAME));
+        assertEquals(reportCount, count(db, ReportsTable.TABLE_NAME));
+        assertEquals(0, count(db, SavedPostsTable.TABLE_NAME));
+        String insert = "INSERT INTO saved_posts (post_id, user_id, created_at) VALUES (5, ?, 1)";
+        db.execSQL(insert, new Object[]{2});
+        db.execSQL(insert, new Object[]{3});
+        assertEquals(2, count(db, SavedPostsTable.TABLE_NAME));
+        assertRejected(db, SavedPostsTable.TABLE_NAME, values(SavedPostsTable.COLUMN_POST_ID, 5,
+                SavedPostsTable.COLUMN_USER_ID, 2, SavedPostsTable.COLUMN_CREATED_AT, 99L));
         assertNoBrokenLinks(db);
     }
 

@@ -49,8 +49,9 @@ public class CommunityFragment extends Fragment {
                 Intent data = result.getData();
                 if (result.getResultCode() != Activity.RESULT_OK || data == null) return;
                 pendingPostId = data.getLongExtra(CreateCommunityPostActivity.EXTRA_POST_ID, -1);
-                if (selectedCategory == CommunityRepository.Filter.POI_CANDIDATES
-                        && !data.getBooleanExtra(CreateCommunityPostActivity.EXTRA_IS_RECOMMENDATION, false)) {
+                if (selectedCategory == CommunityRepository.Filter.SAVED
+                        || (selectedCategory == CommunityRepository.Filter.POI_CANDIDATES
+                        && !data.getBooleanExtra(CreateCommunityPostActivity.EXTRA_IS_RECOMMENDATION, false))) {
                     selectedCategory = CommunityRepository.Filter.RECENT;
                 }
                 if (getView() != null) showSelectedCategory();
@@ -100,7 +101,23 @@ public class CommunityFragment extends Fragment {
 
             @Override
             public void onUpvoteToggled(CommunityPost post) {
-                toggleVote(post.getId());
+                togglePostAction(post.getId(), false);
+            }
+
+            @Override
+            public void onBookmarkToggled(CommunityPost post) {
+                togglePostAction(post.getId(), true);
+            }
+
+            @Override
+            public void onPostMenu(CommunityPost post, View anchor) {
+                View currentView = getView();
+                CommunityReportDialog.showMenu(requireActivity(), anchor, post.getId(),
+                        (message, unavailable) -> {
+                            if (getView() != currentView) return;
+                            showMessage(message);
+                            if (unavailable) showSelectedCategory();
+                        });
             }
 
             @Override
@@ -138,28 +155,27 @@ public class CommunityFragment extends Fragment {
     }
 
     private void openDetails(CommunityPost post, boolean openComments) {
-        Intent intent = new Intent(requireContext(), CommunityPostDetailsActivity.class)
-                .putExtra(CommunityPostDetailsActivity.EXTRA_POST_ID, post.getId())
-                .putExtra(CommunityPostDetailsActivity.EXTRA_OPEN_COMMENTS, openComments);
-        startActivity(intent);
+        startActivity(CommunityPostDetailsActivity.intent(requireContext(), post.getId(), openComments));
     }
 
-    private void toggleVote(long postId) {
+    private void togglePostAction(long postId, boolean bookmark) {
         Activity activity = requireActivity();
         View requestedView = getView();
         long userId = Session.getCurrentUserId(activity);
         AnimoMapDatabase.runInBackground(() -> {
             boolean updated;
             try {
-                updated = repository.toggleVote(postId, userId);
+                updated = bookmark ? repository.toggleBookmark(postId, userId)
+                        : repository.toggleVote(postId, userId);
             } catch (RuntimeException e) {
-                Log.e("CommunityFeed", "Could not update a vote", e);
+                Log.e("CommunityFeed", "Could not update a post action", e);
                 updated = false;
             }
             boolean success = updated;
             activity.runOnUiThread(() -> {
-                if (getView() != requestedView) return;
-                if (!success) showMessage(R.string.community_vote_failed);
+                if (getView() != requestedView || Session.getCurrentUserId(activity) != userId) return;
+                if (!success) showMessage(bookmark
+                        ? R.string.community_bookmark_failed : R.string.community_vote_failed);
                 showSelectedCategory();
             });
         });
@@ -182,7 +198,8 @@ public class CommunityFragment extends Fragment {
             try {
                 List<CommunityPost> posts = repository.loadFeed(userId, filter);
                 activity.runOnUiThread(() -> {
-                    if (request == feedRequest && getView() == requestedView) showPosts(posts);
+                    if (request == feedRequest && getView() == requestedView
+                            && Session.getCurrentUserId(activity) == userId) showPosts(posts);
                 });
             } catch (RuntimeException e) {
                 Log.e("CommunityFeed", "Could not load posts", e);
@@ -198,6 +215,8 @@ public class CommunityFragment extends Fragment {
     private void showPosts(List<CommunityPost> posts) {
         adapter.updatePosts(posts);
         boolean isEmpty = posts.isEmpty();
+        emptyState.setText(selectedCategory == CommunityRepository.Filter.SAVED
+                ? R.string.community_saved_empty : R.string.community_empty_feed);
         emptyState.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
         recyclerView.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
         if (pendingPostId > 0) {

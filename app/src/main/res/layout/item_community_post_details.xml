@@ -153,8 +153,10 @@
                 android:id="@+id/details_vote_count"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
                 android:drawablePadding="8dp"
                 android:gravity="center_vertical"
+                android:minHeight="48dp"
                 android:textColor="@color/text_secondary"
                 android:textSize="14sp"
                 app:drawableStartCompat="@drawable/ic_community_like" />

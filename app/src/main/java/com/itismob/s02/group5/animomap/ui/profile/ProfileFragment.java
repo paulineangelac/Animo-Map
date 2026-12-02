@@ -1,5 +1,6 @@
 package com.itismob.s02.group5.animomap.ui.profile;
 
+import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -24,6 +25,7 @@ import com.itismob.s02.group5.animomap.R;
 import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
 import com.itismob.s02.group5.animomap.data.Session;
 import com.itismob.s02.group5.animomap.ui.auth.LoginActivity;
+import com.itismob.s02.group5.animomap.ui.community.CommunityPostDetailsActivity;
 import com.itismob.s02.group5.animomap.ui.moderation.ModerationRepository;
 import com.itismob.s02.group5.animomap.ui.moderation.ModeratorActivity;
 import com.itismob.s02.group5.animomap.ui.moderation.UserRole;
@@ -36,7 +38,8 @@ public class ProfileFragment extends Fragment {
     private TextView tvProfileInitials, tvProfileName, tvProfileUsername, tvProfileBio, tvProfileDetails;
     private Button btnEditProfile, btnLogout;
     private TextView tvPostsHeading, tvReviewsHeading;
-    private RecyclerView rvMyPosts, rvMyReviews;
+    private RecyclerView rvMyPosts, rvMyReviews, rvSavedPosts;
+    private View savedPostsEmpty;
     private View cardModeratorTools;
     private TextView tvModeratorSummary;
     private Button btnOpenModeratorTools;
@@ -65,6 +68,8 @@ public class ProfileFragment extends Fragment {
         tvReviewsHeading = view.findViewById(R.id.tvReviewsHeading);
         rvMyPosts = view.findViewById(R.id.rvMyPosts);
         rvMyReviews = view.findViewById(R.id.rvMyReviews);
+        rvSavedPosts = view.findViewById(R.id.rvSavedPosts);
+        savedPostsEmpty = view.findViewById(R.id.savedPostsEmpty);
         cardModeratorTools = view.findViewById(R.id.cardModeratorTools);
         tvModeratorSummary = view.findViewById(R.id.tvModeratorSummary);
         btnOpenModeratorTools = view.findViewById(R.id.btnOpenModeratorTools);
@@ -79,6 +84,7 @@ public class ProfileFragment extends Fragment {
         // Lists for My Contributions (filled in onResume)
         rvMyPosts.setLayoutManager(new LinearLayoutManager(requireContext()));
         rvMyReviews.setLayoutManager(new LinearLayoutManager(requireContext()));
+        rvSavedPosts.setLayoutManager(new LinearLayoutManager(requireContext()));
     }
 
     @Override
@@ -88,6 +94,12 @@ public class ProfileFragment extends Fragment {
         showProfile();
         showModeratorTools();
         showMyContributions();
+    }
+
+    @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (!hidden && isResumed() && getView() != null) showMyContributions();
     }
 
     /*
@@ -169,24 +181,26 @@ public class ProfileFragment extends Fragment {
      * from the database in the background, then shows them.
      */
     private void showMyContributions() {
-        long userId = Session.getCurrentUserId(requireContext());
-        ContributionsRepository contributions = new ContributionsRepository(requireContext());
+        View requestedView = getView();
+        if (requestedView == null) return;
+        Activity activity = requireActivity();
+        long userId = Session.getCurrentUserId(activity);
+        ContributionsRepository contributions = new ContributionsRepository(activity);
 
         AnimoMapDatabase.runInBackground(() -> {
             List<MyPost> posts = contributions.loadMyPosts(userId);
             List<MyReview> reviews = contributions.loadMyReviews(userId);
-            if (getActivity() == null) {
-                return;
-            }
-            getActivity().runOnUiThread(() -> {
-                if (!isAdded()) {
-                    return;   // the screen closed while loading
-                }
+            List<MyPost> savedPosts = contributions.loadSavedPosts(userId);
+            activity.runOnUiThread(() -> {
+                if (getView() != requestedView || Session.getCurrentUserId(activity) != userId) return;
                 tvPostsHeading.setText(getString(R.string.profile_posts_count, posts.size()));
                 rvMyPosts.setAdapter(new MyPostAdapter(posts));
 
                 tvReviewsHeading.setText(getString(R.string.profile_reviews_count, reviews.size()));
                 rvMyReviews.setAdapter(new MyReviewAdapter(reviews));
+                rvSavedPosts.setAdapter(new MyPostAdapter(savedPosts,
+                        postId -> CommunityPostDetailsActivity.open(activity, postId)));
+                savedPostsEmpty.setVisibility(savedPosts.isEmpty() ? View.VISIBLE : View.GONE);
             });
         });
     }

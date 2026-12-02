@@ -13,6 +13,8 @@ import com.itismob.s02.group5.animomap.data.PostsTable;
 import com.itismob.s02.group5.animomap.data.Session;
 import com.itismob.s02.group5.animomap.ui.map.MapPlace;
 import com.itismob.s02.group5.animomap.ui.moderation.ModerationRepository;
+import com.itismob.s02.group5.animomap.ui.moderation.ReportedPost;
+import com.itismob.s02.group5.animomap.ui.profile.ContributionsRepository;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -59,8 +61,11 @@ public class CommunityRepositoryTest {
                 MapPlace place = repository.loadPlaces().stream()
                         .filter(item -> "henry_sy".equals(item.getId()))
                         .findFirst().orElseThrow(AssertionError::new);
-                return repository.createPost(alex, CommunityPostType.CAMPUS_UPDATES,
+                long postId = repository.createPost(alex, CommunityPostType.CAMPUS_UPDATES,
                         "", alexBody, PostLocation.fromPlace(place), Collections.emptyList());
+                assertFalse(repository.addComment(postId, alex, " \u00a0\n"));
+                assertTrue(repository.addComment(postId, alex, "A comment from Alex."));
+                return postId;
             });
             signIn(MIKA);
             long mika = Session.getCurrentUserId(context);
@@ -69,6 +74,8 @@ public class CommunityRepositoryTest {
                         mikaBody, PostLocation.pin(context, 14.56432, 120.99320),
                         Arrays.asList(photo(Color.GREEN), photo(Color.BLUE)));
                 assertTrue(repository.toggleVote(alexPost, mika));
+                assertTrue(repository.toggleBookmark(alexPost, mika));
+                assertTrue(repository.addComment(alexPost, mika, "A reply from Mika."));
                 return null;
             });
             return;
@@ -86,6 +93,21 @@ public class CommunityRepositoryTest {
             assertEquals(MIKA, mikaPost.getAuthorId());
             assertTrue(alexPost.isUpvoted());
             assertEquals(1, alexPost.getUpvoteCount());
+            assertTrue(alexPost.isSaved());
+            assertEquals(2, alexPost.getCommentCount());
+            List<CommunityComment> comments = onDatabase(() -> repository.loadComments(alexPost.getId()));
+            assertEquals(2, comments.size());
+            assertEquals(MIKA, comments.get(0).authorId);
+            assertEquals(ALEX, comments.get(1).authorId);
+            ContributionsRepository contributions = new ContributionsRepository(context);
+            assertTrue(onDatabase(() -> contributions.loadSavedPosts(MIKA)).stream()
+                    .anyMatch(post -> post.getId() == alexPost.getId()));
+            signIn(ALEX);
+            long otherViewer = Session.getCurrentUserId(context);
+            assertFalse(onDatabase(() -> repository.loadFeed(otherViewer, CommunityRepository.Filter.SAVED))
+                    .stream().anyMatch(post -> post.getId() == alexPost.getId()));
+            assertFalse(onDatabase(() -> contributions.loadSavedPosts(otherViewer)).stream()
+                    .anyMatch(post -> post.getId() == alexPost.getId()));
             CommunityPost details = onDatabase(() -> repository.loadPost(mikaPost.getId(), viewer));
             assertEquals("Restart test pin", details.getLocation().name);
             assertEquals(2, details.getPhotos().size());
@@ -94,6 +116,37 @@ public class CommunityRepositoryTest {
         } finally {
             deletePost(alexPost.getId());
             deletePost(mikaPost.getId());
+        }
+    }
+
+    @Test
+    public void duplicateReportsAreScopedToTheReporterAndReachTheExistingQueue() throws Exception {
+        CommunityRepository repository = new CommunityRepository(context);
+        ModerationRepository moderation = new ModerationRepository(context);
+        long postId = onDatabase(() -> repository.createPost(MIKA, CommunityPostType.GENERAL_DISCUSSION,
+                "", "Student reports test", null, Collections.emptyList()));
+        try {
+            signIn(ALEX);
+            long firstReporter = Session.getCurrentUserId(context);
+            assertEquals(ModerationRepository.ReportResult.SUBMITTED,
+                    onDatabase(() -> moderation.submitReport(postId, firstReporter, "False/outdated info")));
+            assertEquals(ModerationRepository.ReportResult.ALREADY_REPORTED,
+                    onDatabase(() -> moderation.submitReport(postId, firstReporter, "Wrong location/off topic")));
+
+            signIn(MIKA);
+            long secondReporter = Session.getCurrentUserId(context);
+            assertEquals(ModerationRepository.ReportResult.SUBMITTED,
+                    onDatabase(() -> moderation.submitReport(postId, secondReporter, "Unauthorized promotion")));
+            ReportedPost queued = onDatabase(moderation::loadReportQueue).stream()
+                    .filter(item -> item.getPostId() == postId)
+                    .findFirst().orElseThrow(AssertionError::new);
+            assertEquals(2, queued.getReportCount());
+            assertTrue(queued.getReasons().contains("False/outdated info"));
+            assertTrue(queued.getReasons().contains("Unauthorized promotion"));
+            assertTrue(queued.isOpen());
+            assertNotNull(onDatabase(() -> repository.loadPost(postId, secondReporter)));
+        } finally {
+            deletePost(postId);
         }
     }
 
