@@ -6,6 +6,10 @@ import android.view.View;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import com.itismob.s02.group5.animomap.data.PostsTable;
+
+import java.util.Locale;
+
 final class CommunityPostViews {
     private CommunityPostViews() { }
 
@@ -21,7 +25,7 @@ final class CommunityPostViews {
 
     static void bindLocation(TextView label, CommunityPost post) {
         PostLocation location = post.getLocation();
-        String text = location == null ? post.getLocationName() : location.label(label.getContext());
+        String text = location == null ? null : location.label(label.getContext());
         label.setText(text);
         label.setVisibility(text == null || text.trim().isEmpty() ? View.GONE : View.VISIBLE);
     }
@@ -32,7 +36,15 @@ final class CommunityPostViews {
     }
 
     static void bindMapReviewLabel(View label, CommunityPost post) {
-        label.setVisibility(post.getMapReviewStatus() == CommunityPost.MapReviewStatus.PENDING
+        label.setVisibility(PostsTable.STATUS_PENDING.equals(post.getMapStatus())
                 ? View.VISIBLE : View.GONE);
+    }
+
+    static String initials(String name) {
+        String[] words = name.trim().split("\\s+");
+        if (words[0].isEmpty()) return "";
+        String first = words[0].substring(0, 1);
+        String last = words.length > 1 ? words[words.length - 1].substring(0, 1) : "";
+        return (first + last).toUpperCase(Locale.ROOT);
     }
 }

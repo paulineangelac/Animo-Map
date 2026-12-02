@@ -6,6 +6,7 @@
     <string name="community_poi_helper">Recommend a new campus spot and pin its location on the map.</string>
     <string name="community_compose_hint">What would you like to share?</string>
     <string name="community_place_name">Name of the recommended place</string>
+    <string name="community_pin_name">Name of the pinned location</string>
     <string name="community_publish">Post</string>
     <string name="community_add_photos">Photos</string>
     <string name="community_add_location">Location</string>
@@ -16,8 +17,12 @@
     <string name="community_require_category">Choose a post category.</string>
     <string name="community_require_description">Enter a description.</string>
     <string name="community_require_place_name">Enter a name for the place.</string>
+    <string name="community_require_pin_name">Enter a name for the pinned location.</string>
     <string name="community_require_location">Attach a location for your recommendation.</string>
     <string name="community_post_published">Post added to Community.</string>
+    <string name="community_post_save_failed">Could not save your post. Your draft is still here.</string>
+    <string name="community_sign_in_to_post">Sign in to publish a post.</string>
+    <string name="community_places_load_failed">Could not load saved campus places.</string>
     <string name="community_time_now">Just now</string>
     <string name="community_prototype_initials">AS</string>
     <string name="community_choose_location">Choose a location</string>

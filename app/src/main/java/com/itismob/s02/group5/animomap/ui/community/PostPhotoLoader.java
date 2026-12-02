@@ -17,6 +17,7 @@ import androidx.annotation.RequiresApi;
 import com.itismob.s02.group5.animomap.R;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.concurrent.ExecutorService;
@@ -33,6 +34,20 @@ final class PostPhotoLoader {
     private PostPhotoLoader() { }
 
     static void load(ImageView view, byte[] photo, int maxDp, int position, int count) {
+        load(view, options -> BitmapFactory.decodeByteArray(photo, 0, photo.length, options),
+                maxDp, position, count);
+    }
+
+    static void load(ImageView view, File photo, int maxDp, int position, int count) {
+        load(view, options -> BitmapFactory.decodeFile(photo.getPath(), options),
+                maxDp, position, count);
+    }
+
+    private interface BitmapSource {
+        Bitmap decode(BitmapFactory.Options options);
+    }
+
+    private static void load(ImageView view, BitmapSource source, int maxDp, int position, int count) {
         clear(view);
         view.setContentDescription(view.getContext().getString(
                 R.string.community_photo_accessibility, position, count));
@@ -42,9 +57,9 @@ final class PostPhotoLoader {
         Future<?> job = DECODER.submit(() -> {
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inJustDecodeBounds = true;
-            BitmapFactory.decodeByteArray(photo, 0, photo.length, options);
+            source.decode(options);
             configureSampleSize(options, pixels);
-            Bitmap bitmap = BitmapFactory.decodeByteArray(photo, 0, photo.length, options);
+            Bitmap bitmap = source.decode(options);
             MAIN.post(() -> {
                 if (view.getTag() != request) return;
                 view.setTag(null);

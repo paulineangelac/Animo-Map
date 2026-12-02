@@ -29,9 +29,27 @@ final class PostLocation {
     }
 
     static PostLocation pin(Context context, double latitude, double longitude) {
-        return new PostLocation(null, context.getString(R.string.community_pinned_location),
-                context.getString(R.string.community_coordinates, latitude, longitude),
-                latitude, longitude);
+        return fromStored(context, null, context.getString(R.string.community_pinned_location),
+                null, latitude, longitude);
+    }
+
+    static PostLocation fromStored(Context context, String placeId, String name, String detail,
+                                   Double latitude, Double longitude) {
+        if (name == null || name.isEmpty()) return null;
+        boolean coordinatesSaved = latitude != null && longitude != null;
+        if (placeId == null && coordinatesSaved) {
+            detail = context.getString(R.string.community_coordinates, latitude, longitude);
+        }
+        return new PostLocation(placeId, name, detail, coordinatesSaved ? latitude : Double.NaN,
+                coordinatesSaved ? longitude : Double.NaN);
+    }
+
+    boolean isPin() {
+        return placeId == null;
+    }
+
+    boolean hasValidCoordinates() {
+        return Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
     }
 
     String label(Context context) {
