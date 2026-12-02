@@ -24,7 +24,7 @@ import com.itismob.s02.group5.animomap.R;
 import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
 import com.itismob.s02.group5.animomap.data.Session;
 import com.itismob.s02.group5.animomap.ui.auth.LoginActivity;
-import com.itismob.s02.group5.animomap.ui.moderation.ModerationDataSource;
+import com.itismob.s02.group5.animomap.ui.moderation.ModerationRepository;
 import com.itismob.s02.group5.animomap.ui.moderation.ModeratorActivity;
 import com.itismob.s02.group5.animomap.ui.moderation.UserRole;
 
@@ -96,12 +96,23 @@ public class ProfileFragment extends Fragment {
             cardModeratorTools.setVisibility(View.GONE);
             return;
         }
-        tvModeratorSummary.setText(getString(R.string.moderator_card_summary,
-                ModerationDataSource.countPendingRecommendations(),
-                ModerationDataSource.countOpenReports()));
-        cardModeratorTools.setVisibility(View.VISIBLE);
+        // Count what's waiting in the database, in the background
+        ModerationRepository moderation = new ModerationRepository(requireContext());
+        AnimoMapDatabase.runInBackground(() -> {
+            int recommendations = moderation.countPendingRecommendations();
+            int reportedPosts = moderation.countOpenReportedPosts();
+            if (getActivity() == null) {
+                return;
+            }
+            getActivity().runOnUiThread(() -> {
+                if (isAdded()) {
+                    tvModeratorSummary.setText(getString(R.string.moderator_card_summary,
+                            recommendations, reportedPosts));
+                    cardModeratorTools.setVisibility(View.VISIBLE);
+                }
+            });
+        });
     }
-
     /*
      * SHOW PROFILE: loads the logged-in student's profile from the database in the background,
      * then fills the profile card.

@@ -2,6 +2,7 @@ package com.itismob.s02.group5.animomap.ui.moderation;
 
 import android.content.Context;
 import android.text.TextUtils;
+import android.text.format.DateUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -13,7 +14,7 @@ import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.itismob.s02.group5.animomap.R;
-import com.itismob.s02.group5.animomap.ui.profile.MyPost;
+import com.itismob.s02.group5.animomap.data.PostsTable;
 
 import java.util.List;
 
@@ -53,15 +54,33 @@ public class RecommendationReviewAdapter
         Context context = holder.itemView.getContext();
 
         holder.tvRecTitle.setText(recommendation.getTitle());
-        holder.tvRecMeta.setText(context.getString(R.string.moderation_submitted_by,
-                recommendation.getAuthorName(), recommendation.getSubmittedAgo()));
         holder.tvRecDescription.setText(recommendation.getDescription());
 
-        // Hide the location if the student didn't add one
-        if (TextUtils.isEmpty(recommendation.getLocation())) {
+        // Who sent it and when, plus who decided and when (once it's approved or rejected)
+        String meta = context.getString(R.string.moderation_submitted_by,
+                recommendation.getAuthorName(), timeAgo(recommendation.getCreatedAt()));
+        if (!recommendation.isPending()) {
+            int decision = PostsTable.STATUS_APPROVED.equals(recommendation.getStatus())
+                    ? R.string.status_approved : R.string.status_rejected;
+            meta += "\n" + context.getString(R.string.moderation_decided_by, context.getString(decision),
+                    recommendation.getReviewedByName(), timeAgo(recommendation.getReviewedAt()));
+        }
+        holder.tvRecMeta.setText(meta);
+
+        // Suggested location: the place written on the post, and whether a pin was dropped
+        String location = recommendation.getPlaceName();
+        if (TextUtils.isEmpty(location)) {
+            location = recommendation.getExistingPlaceName();
+        }
+        if (recommendation.hasPin()) {
+            location = TextUtils.isEmpty(location)
+                    ? context.getString(R.string.moderation_pin_dropped)
+                    : location + " · " + context.getString(R.string.moderation_pin_dropped);
+        }
+        if (TextUtils.isEmpty(location)) {
             holder.tvRecLocation.setVisibility(View.GONE);
         } else {
-            holder.tvRecLocation.setText(recommendation.getLocation());
+            holder.tvRecLocation.setText(location);
             holder.tvRecLocation.setVisibility(View.VISIBLE);
         }
 
@@ -70,7 +89,7 @@ public class RecommendationReviewAdapter
             showBadge(holder.tvRecStatus, R.string.status_pending,
                     R.color.status_pending_text, R.color.status_pending_bg);
             holder.layoutRecActions.setVisibility(View.VISIBLE);
-        } else if (MyPost.STATUS_APPROVED.equals(recommendation.getStatus())) {
+        } else if (PostsTable.STATUS_APPROVED.equals(recommendation.getStatus())) {
             showBadge(holder.tvRecStatus, R.string.status_approved,
                     R.color.status_approved_text, R.color.status_approved_bg);
             holder.layoutRecActions.setVisibility(View.GONE);
@@ -91,6 +110,12 @@ public class RecommendationReviewAdapter
     }
 
     // ---------- Helpers ----------
+
+    // Example: "38 minutes ago"
+    private static String timeAgo(long time) {
+        return DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(),
+                DateUtils.MINUTE_IN_MILLIS).toString();
+    }
 
     // Sets the badge's text and colors (same look as the badges on Profile)
     private void showBadge(TextView badge, int labelRes, int textColorRes, int backgroundColorRes) {
