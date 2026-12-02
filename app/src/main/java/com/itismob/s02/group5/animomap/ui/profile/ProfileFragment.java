@@ -76,16 +76,18 @@ public class ProfileFragment extends Fragment {
         btnOpenModeratorTools.setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), ModeratorActivity.class)));
 
-        // Lists of the student's posts and reviews
-        showMyContributions();
+        // Lists for My Contributions (filled in onResume)
+        rvMyPosts.setLayoutManager(new LinearLayoutManager(requireContext()));
+        rvMyReviews.setLayoutManager(new LinearLayoutManager(requireContext()));
     }
 
     @Override
     public void onResume() {
         super.onResume();
-        // Runs every time Profile comes back into view, so changes saved in Edit Profile show up
+        // Runs every time Profile comes back into view, so edits and moderator decisions show up
         showProfile();
         showModeratorTools();
+        showMyContributions();
     }
 
     /*
@@ -113,6 +115,7 @@ public class ProfileFragment extends Fragment {
             });
         });
     }
+
     /*
      * SHOW PROFILE: loads the logged-in student's profile from the database in the background,
      * then fills the profile card.
@@ -162,20 +165,30 @@ public class ProfileFragment extends Fragment {
     }
 
     /*
-     * MY CONTRIBUTIONS: lists the student's posts (with review status) and place reviews.
-     * Prototype: sample data from MyContributionsDataSource.
+     * MY CONTRIBUTIONS: loads the student's posts (with their real map status) and place reviews
+     * from the database in the background, then shows them.
      */
     private void showMyContributions() {
-        List<MyPost> posts = MyContributionsDataSource.getMyPosts();
-        List<MyReview> reviews = MyContributionsDataSource.getMyReviews();
+        long userId = Session.getCurrentUserId(requireContext());
+        ContributionsRepository contributions = new ContributionsRepository(requireContext());
 
-        tvPostsHeading.setText(getString(R.string.profile_posts_count, posts.size()));
-        rvMyPosts.setLayoutManager(new LinearLayoutManager(requireContext()));
-        rvMyPosts.setAdapter(new MyPostAdapter(posts));
+        AnimoMapDatabase.runInBackground(() -> {
+            List<MyPost> posts = contributions.loadMyPosts(userId);
+            List<MyReview> reviews = contributions.loadMyReviews(userId);
+            if (getActivity() == null) {
+                return;
+            }
+            getActivity().runOnUiThread(() -> {
+                if (!isAdded()) {
+                    return;   // the screen closed while loading
+                }
+                tvPostsHeading.setText(getString(R.string.profile_posts_count, posts.size()));
+                rvMyPosts.setAdapter(new MyPostAdapter(posts));
 
-        tvReviewsHeading.setText(getString(R.string.profile_reviews_count, reviews.size()));
-        rvMyReviews.setLayoutManager(new LinearLayoutManager(requireContext()));
-        rvMyReviews.setAdapter(new MyReviewAdapter(reviews));
+                tvReviewsHeading.setText(getString(R.string.profile_reviews_count, reviews.size()));
+                rvMyReviews.setAdapter(new MyReviewAdapter(reviews));
+            });
+        });
     }
 
     /*

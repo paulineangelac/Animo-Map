@@ -26,7 +26,6 @@ import com.itismob.s02.group5.animomap.R;
 import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
 import com.itismob.s02.group5.animomap.data.Session;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -112,15 +111,27 @@ public class OtherProfileActivity extends AppCompatActivity {
             return;
         }
 
-        // Load their public profile from the database in the background
+        // Load their public profile and posts from the database in the background
         ProfileRepository profiles = new ProfileRepository(this);
+        ContributionsRepository contributions = new ContributionsRepository(this);
         AnimoMapDatabase.runInBackground(() -> {
-            OtherUser user = (userId != Session.NO_USER)
-                    ? profiles.loadPublicProfile(userId)
-                    : findByName(profiles, authorName);
-            // Posts are still sample data until community posts are saved in the database
-            List<MyPost> posts = TextUtils.isEmpty(authorName)
-                    ? new ArrayList<>() : OtherUsersDataSource.getPostsBy(authorName);
+            OtherUser user;
+            List<MyPost> posts;
+            if (userId != Session.NO_USER) {
+                user = profiles.loadPublicProfile(userId);
+                posts = contributions.loadPublicPosts(userId);
+            } else {
+                // A name from a Community post, e.g. "Mika S.": use the real mika_s account if there is one
+                OtherUser sample = OtherUsersDataSource.findByName(authorName);
+                OtherUser real = profiles.loadPublicProfileByUsername(sample.getUsername());
+                if (real != null) {
+                    user = real;
+                    posts = contributions.loadPublicPostsByUsername(sample.getUsername());
+                } else {
+                    user = sample;
+                    posts = OtherUsersDataSource.getPostsBy(authorName);
+                }
+            }
 
             runOnUiThread(() -> {
                 if (user == null) {
@@ -132,17 +143,6 @@ public class OtherProfileActivity extends AppCompatActivity {
                 showPosts(posts);
             });
         });
-    }
-
-    /*
-     * FIND BY NAME: sample posts only have a name like "Mika S.". If that sample student
-     * has a real account (same username, e.g. mika_s), show the real profile from the database.
-     * Otherwise show the sample profile.
-     */
-    private OtherUser findByName(ProfileRepository profiles, String authorName) {
-        OtherUser sample = OtherUsersDataSource.findByName(authorName);
-        OtherUser real = profiles.loadPublicProfileByUsername(sample.getUsername());
-        return real != null ? real : sample;
     }
 
     /*
