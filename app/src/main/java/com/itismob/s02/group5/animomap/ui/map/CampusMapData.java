@@ -7,12 +7,16 @@ import java.util.Locale;
 import java.util.Objects;
 
 /**
- * Campus places as latitude/longitude pairs.
+ * Campus map settings (bounds, camera, outline, demo route) and the built-in campus places.
+ * The places in createPlaces() are only the starting data copied into the database
+ * (see PlacesTable). Screens read places through PlaceRepository instead.
  * Building coordinates supplied by the team. Add more buildings in createPlaces() as they are collected.
  */
 public final class CampusMapData {
     public static final String LASALLE = "st_lasalle";
     public static final String HENRY_SY = "henry_sy";
+    /** The one fixed sample hotspot, until Popular Hotspots are worked out from community activity. */
+    public static final String SAMPLE_HOTSPOT_ID = "sample_hotspot";
     /** Initial camera target (roughly the middle of the campus) and zoom. */
     public static final double CENTER_LAT = 14.564794, CENTER_LNG = 120.993346;
     public static final double OVERVIEW_ZOOM = 17.2;
@@ -142,7 +146,7 @@ public final class CampusMapData {
                 "Lobby seating for waiting between classes.");
         // MCO2: one fixed sample hotspot between Br. Connon Hall and St. La Salle Hall.
         // Real hotspots (places with recent upvotes and reviews) come in a later milestone.
-        p.add(new MapPlace("sample_hotspot", "Plaza Hangout Spot", "Plaza", "Between Connon and La Salle",
+        p.add(new MapPlace(SAMPLE_HOTSPOT_ID, "Plaza Hangout Spot", "Plaza", "Between Connon and La Salle",
                 MapPlace.Category.HANGOUT, 14.56418, 120.99359, true, "", 0, "",
                 "A popular spot where students gather between classes.", true));
         // PLACEHOLDER indoor places (classrooms and indoor facilities) so search by room number and
