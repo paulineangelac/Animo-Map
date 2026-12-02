@@ -9,10 +9,12 @@ import android.util.Log;
 
 import com.itismob.s02.group5.animomap.R;
 import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.CommentsTable;
 import com.itismob.s02.group5.animomap.data.PlacesTable;
 import com.itismob.s02.group5.animomap.data.PostPhotosTable;
 import com.itismob.s02.group5.animomap.data.PostVotesTable;
 import com.itismob.s02.group5.animomap.data.PostsTable;
+import com.itismob.s02.group5.animomap.data.SavedPostsTable;
 import com.itismob.s02.group5.animomap.ui.map.MapPlace;
 
 import java.io.File;
@@ -27,7 +29,8 @@ final class CommunityRepository {
         RECOMMENDED(R.id.community_filter_recommended),
         RECENT(R.id.community_filter_newest),
         ALL_POSTS(R.id.community_filter_all_posts),
-        POI_CANDIDATES(R.id.community_filter_poi_candidates);
+        POI_CANDIDATES(R.id.community_filter_poi_candidates),
+        SAVED(R.id.community_filter_saved);
 
         final int menuItemId;
 
@@ -44,11 +47,15 @@ final class CommunityRepository {
                     + "COALESCE(p.latitude, place.latitude), COALESCE(p.longitude, place.longitude), "
                     + "(SELECT COUNT(*) FROM post_votes v WHERE v.post_id = p._id) AS votes, "
                     + "EXISTS (SELECT 1 FROM post_votes v WHERE v.post_id = p._id AND v.user_id = ?), "
-                    + "(SELECT COUNT(*) FROM comments c WHERE c.post_id = p._id), photo.file_path "
+                    + "(SELECT COUNT(*) FROM comments c WHERE c.post_id = p._id), photo.file_path, "
+                    + "saved." + SavedPostsTable.COLUMN_CREATED_AT + " "
                     + "FROM posts p JOIN users u ON u._id = p.author_id "
                     + "LEFT JOIN profiles profile ON profile.user_id = u._id "
                     + "LEFT JOIN places place ON place._id = p.place_id "
                     + "LEFT JOIN post_photos photo ON photo.post_id = p._id "
+                    + "LEFT JOIN " + SavedPostsTable.TABLE_NAME + " saved ON saved."
+                    + SavedPostsTable.COLUMN_POST_ID + " = p._id AND saved."
+                    + SavedPostsTable.COLUMN_USER_ID + " = ? "
                     + "WHERE p.publication_status = ?";
 
     private final Context context;
@@ -63,18 +70,25 @@ final class CommunityRepository {
 
     List<CommunityPost> loadFeed(long userId, Filter filter) {
         String clause = "";
-        String[] arguments = {String.valueOf(userId), PostsTable.PUBLICATION_PUBLISHED};
+        String account = String.valueOf(userId);
+        String[] arguments = {account, account, PostsTable.PUBLICATION_PUBLISHED};
+        String order = "";
         if (filter == Filter.POI_CANDIDATES) {
             clause = " AND p.post_type = ?";
-            arguments = new String[]{arguments[0], arguments[1], PostsTable.TYPE_PLACE_RECOMMENDATION};
+            arguments = new String[]{account, account, PostsTable.PUBLICATION_PUBLISHED,
+                    PostsTable.TYPE_PLACE_RECOMMENDATION};
+        } else if (filter == Filter.SAVED) {
+            clause = " AND saved." + SavedPostsTable.COLUMN_USER_ID + " IS NOT NULL";
+            order = "saved." + SavedPostsTable.COLUMN_CREATED_AT + " DESC, ";
+        } else if (filter == Filter.RECOMMENDED) {
+            order = "votes DESC, ";
         }
-        String order = filter == Filter.RECOMMENDED ? "votes DESC, " : "";
         return queryPosts(clause, arguments, order);
     }
 
     CommunityPost loadPost(long postId, long userId) {
         List<CommunityPost> posts = queryPosts(" AND p._id = ?",
-                new String[]{String.valueOf(userId), PostsTable.PUBLICATION_PUBLISHED,
+                new String[]{String.valueOf(userId), String.valueOf(userId), PostsTable.PUBLICATION_PUBLISHED,
                         String.valueOf(postId)}, "");
         return posts.isEmpty() ? null : posts.get(0);
     }
@@ -97,7 +111,7 @@ final class CommunityRepository {
                             row.getString(3), row.getString(4), row.getString(5),
                             CommunityPostType.valueOf(row.getString(6)), row.getString(7),
                             row.getString(8), location, row.getLong(9), row.getString(10),
-                            row.getInt(16), row.getInt(17) != 0, row.getInt(18));
+                            row.getInt(16), row.getInt(17) != 0, row.getInt(18), !row.isNull(20));
                     posts.add(post);
                 }
                 String photoName = row.getString(19);
@@ -141,6 +155,31 @@ final class CommunityRepository {
             }
         }
         return comments;
+    }
+
+    static boolean isBlankComment(String body) {
+        return body.codePoints().allMatch(c -> Character.isWhitespace(c) || Character.isSpaceChar(c));
+    }
+
+    /** Save the comment only while its post is still published. */
+    boolean addComment(long postId, long authorId, String body) {
+        String content = CommunityDraft.trim(body);
+        if (authorId <= 0 || isBlankComment(content)) return false;
+        SQLiteDatabase db = database.getWritableDatabase();
+        db.beginTransaction();
+        try {
+            if (!isPublished(db, postId)) return false;
+            ContentValues comment = new ContentValues();
+            comment.put(CommentsTable.COLUMN_POST_ID, postId);
+            comment.put(CommentsTable.COLUMN_AUTHOR_ID, authorId);
+            comment.put(CommentsTable.COLUMN_CONTENT, content);
+            comment.put(CommentsTable.COLUMN_CREATED_AT, System.currentTimeMillis());
+            db.insertOrThrow(CommentsTable.TABLE_NAME, null, comment);
+            db.setTransactionSuccessful();
+            return true;
+        } finally {
+            db.endTransaction();
+        }
     }
 
     /** Writes the images first. If any write or insert fails, the draft can be retried. */
@@ -225,10 +264,7 @@ final class CommunityRepository {
         SQLiteDatabase db = database.getWritableDatabase();
         db.beginTransaction();
         try {
-            long published = DatabaseUtils.queryNumEntries(db, PostsTable.TABLE_NAME,
-                    PostsTable.COLUMN_ID + " = ? AND " + PostsTable.COLUMN_PUBLICATION_STATUS + " = ?",
-                    new String[]{post, PostsTable.PUBLICATION_PUBLISHED});
-            if (published == 0) return false;
+            if (!isPublished(db, postId)) return false;
 
             int removed = db.delete(PostVotesTable.TABLE_NAME, PostVotesTable.COLUMN_POST_ID + " = ? AND "
                             + PostVotesTable.COLUMN_USER_ID + " = ?",
@@ -239,6 +275,36 @@ final class CommunityRepository {
                 vote.put(PostVotesTable.COLUMN_USER_ID, userId);
                 vote.put(PostVotesTable.COLUMN_CREATED_AT, System.currentTimeMillis());
                 db.insertOrThrow(PostVotesTable.TABLE_NAME, null, vote);
+            }
+            db.setTransactionSuccessful();
+            return true;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    private boolean isPublished(SQLiteDatabase db, long postId) {
+        return DatabaseUtils.queryNumEntries(db, PostsTable.TABLE_NAME,
+                PostsTable.COLUMN_ID + " = ? AND " + PostsTable.COLUMN_PUBLICATION_STATUS + " = ?",
+                new String[]{String.valueOf(postId), PostsTable.PUBLICATION_PUBLISHED}) > 0;
+    }
+
+    /** Save or unsave the post for this account only. */
+    boolean toggleBookmark(long postId, long userId) {
+        if (userId <= 0) return false;
+        SQLiteDatabase db = database.getWritableDatabase();
+        db.beginTransaction();
+        try {
+            if (!isPublished(db, postId)) return false;
+            int removed = db.delete(SavedPostsTable.TABLE_NAME, SavedPostsTable.COLUMN_USER_ID
+                            + " = ? AND " + SavedPostsTable.COLUMN_POST_ID + " = ?",
+                    new String[]{String.valueOf(userId), String.valueOf(postId)});
+            if (removed == 0) {
+                ContentValues bookmark = new ContentValues();
+                bookmark.put(SavedPostsTable.COLUMN_POST_ID, postId);
+                bookmark.put(SavedPostsTable.COLUMN_USER_ID, userId);
+                bookmark.put(SavedPostsTable.COLUMN_CREATED_AT, System.currentTimeMillis());
+                db.insertOrThrow(SavedPostsTable.TABLE_NAME, null, bookmark);
             }
             db.setTransactionSuccessful();
             return true;

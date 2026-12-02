@@ -22,12 +22,13 @@ public final class CommunityPost {
     private final int upvoteCount;
     private final boolean upvoted;
     private final int commentCount;
+    private final boolean saved;
     private final List<File> photos = new ArrayList<>();
 
     CommunityPost(long id, long authorId, String authorName, String username,
                   String authorPhotoUri, String studentAffiliation, CommunityPostType postType,
                   String title, String description, PostLocation location, long createdAtMillis,
-                  String mapStatus, int upvoteCount, boolean upvoted, int commentCount) {
+                  String mapStatus, int upvoteCount, boolean upvoted, int commentCount, boolean saved) {
         this.id = id;
         this.authorId = authorId;
         this.authorName = authorName;
@@ -43,6 +44,7 @@ public final class CommunityPost {
         this.upvoteCount = upvoteCount;
         this.upvoted = upvoted;
         this.commentCount = commentCount;
+        this.saved = saved;
     }
 
     public long getId() { return id; }
@@ -61,6 +63,7 @@ public final class CommunityPost {
     int getUpvoteCount() { return upvoteCount; }
     boolean isUpvoted() { return upvoted; }
     int getCommentCount() { return commentCount; }
+    boolean isSaved() { return saved; }
     List<File> getPhotos() { return Collections.unmodifiableList(photos); }
     void addPhoto(File photo) { photos.add(photo); }
 }

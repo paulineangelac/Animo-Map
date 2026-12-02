@@ -15,9 +15,7 @@ import com.itismob.s02.group5.animomap.R;
 import com.itismob.s02.group5.animomap.ui.profile.OtherProfileActivity;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 public class CommunityFeedAdapter extends RecyclerView.Adapter<CommunityFeedAdapter.PostViewHolder> {
 
@@ -28,12 +26,15 @@ public class CommunityFeedAdapter extends RecyclerView.Adapter<CommunityFeedAdap
 
         void onUpvoteToggled(CommunityPost post);
 
+        void onBookmarkToggled(CommunityPost post);
+
+        void onPostMenu(CommunityPost post, View anchor);
+
         void onPhotoSelected(CommunityPost post, int photoIndex);
     }
 
     private final Listener listener;
     private final List<CommunityPost> posts = new ArrayList<>();
-    private final Set<Long> savedPosts = new HashSet<>();
 
     public CommunityFeedAdapter(Listener listener) {
         this.listener = listener;
@@ -85,14 +86,15 @@ public class CommunityFeedAdapter extends RecyclerView.Adapter<CommunityFeedAdap
                 android.content.res.ColorStateList.valueOf(context.getColor(
                         isUpvoted ? R.color.accent_teal : R.color.text_secondary)));
         holder.upvoteButton.setContentDescription(context.getString(
-                R.string.community_vote_accessibility, voteCount));
-        int commentCount = post.getCommentCount() + SessionComments.get(post.getId()).size();
+                isUpvoted ? R.string.community_undo_vote_accessibility
+                        : R.string.community_vote_accessibility, voteCount));
+        int commentCount = post.getCommentCount();
         String commentLabel = context.getResources().getQuantityString(
                 R.plurals.community_comments_count, commentCount, commentCount);
         holder.commentsButton.setText(commentLabel);
         holder.commentsButton.setContentDescription(context.getString(
                 R.string.community_comments_accessibility, commentLabel));
-        boolean isSaved = savedPosts.contains(post.getId());
+        boolean isSaved = post.isSaved();
         holder.saveButton.setSelected(isSaved);
         holder.saveButton.setContentDescription(context.getString(
                 isSaved ? R.string.community_remove_saved_post : R.string.community_save_post));
@@ -100,15 +102,8 @@ public class CommunityFeedAdapter extends RecyclerView.Adapter<CommunityFeedAdap
         holder.itemView.setOnClickListener(view -> listener.onPostSelected(post));
         holder.commentsButton.setOnClickListener(view -> listener.onCommentsSelected(post));
         holder.upvoteButton.setOnClickListener(view -> listener.onUpvoteToggled(post));
-        holder.saveButton.setOnClickListener(view -> {
-            if (!savedPosts.add(post.getId())) {
-                savedPosts.remove(post.getId());
-            }
-            boolean saved = savedPosts.contains(post.getId());
-            holder.saveButton.setSelected(saved);
-            holder.saveButton.setContentDescription(context.getString(
-                    saved ? R.string.community_remove_saved_post : R.string.community_save_post));
-        });
+        holder.saveButton.setOnClickListener(view -> listener.onBookmarkToggled(post));
+        holder.moreButton.setOnClickListener(view -> listener.onPostMenu(post, view));
 
         // Tapping the author's picture or name opens their profile (View Other User Profiles)
         View.OnClickListener openAuthorProfile = view ->
@@ -158,6 +153,7 @@ public class CommunityFeedAdapter extends RecyclerView.Adapter<CommunityFeedAdap
         final TextView upvoteButton;
         final TextView commentsButton;
         final ImageView saveButton;
+        final View moreButton;
 
         PostViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -173,6 +169,7 @@ public class CommunityFeedAdapter extends RecyclerView.Adapter<CommunityFeedAdap
             upvoteButton = itemView.findViewById(R.id.community_upvote_button);
             commentsButton = itemView.findViewById(R.id.community_comments_button);
             saveButton = itemView.findViewById(R.id.community_save_button);
+            moreButton = itemView.findViewById(R.id.community_post_more);
         }
     }
 }

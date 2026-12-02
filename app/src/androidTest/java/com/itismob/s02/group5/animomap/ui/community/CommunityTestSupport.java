@@ -5,6 +5,7 @@ import android.content.Context;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.PostsTable;
 import com.itismob.s02.group5.animomap.data.Session;
 import com.itismob.s02.group5.animomap.data.UserAccount;
 import com.itismob.s02.group5.animomap.data.UserRepository;
@@ -31,8 +32,17 @@ final class CommunityTestSupport {
     }
 
     static void awaitDatabase() throws Exception {
-        onDatabase(() -> null);
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        // A completed write can schedule a separate read when its UI callback runs.
+        for (int i = 0; i < 2; i++) {
+            onDatabase(() -> null);
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        }
+    }
+
+    static void deletePost(long postId) throws Exception {
+        onDatabase(() -> AnimoMapDatabase.getInstance(context).getWritableDatabase().delete(
+                PostsTable.TABLE_NAME, PostsTable.COLUMN_ID + " = ?",
+                new String[]{String.valueOf(postId)}));
     }
 
     static <T> T onDatabase(Callable<T> action) throws Exception {

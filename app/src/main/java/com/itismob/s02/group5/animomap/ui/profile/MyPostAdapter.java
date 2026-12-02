@@ -13,6 +13,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.itismob.s02.group5.animomap.R;
 
 import java.util.List;
+import java.util.function.LongConsumer;
 
 /**
  * Shows the student's posts on Profile, with a status badge on New Place Recommendations.
@@ -20,9 +21,15 @@ import java.util.List;
 public class MyPostAdapter extends RecyclerView.Adapter<MyPostAdapter.PostViewHolder> {
 
     private final List<MyPost> posts;
+    private final LongConsumer onPostSelected;
 
     public MyPostAdapter(List<MyPost> posts) {
+        this(posts, null);
+    }
+
+    MyPostAdapter(List<MyPost> posts, LongConsumer onPostSelected) {
         this.posts = posts;
+        this.onPostSelected = onPostSelected;
     }
 
     @NonNull
@@ -41,6 +48,9 @@ public class MyPostAdapter extends RecyclerView.Adapter<MyPostAdapter.PostViewHo
         holder.tvPostMeta.setText(context.getString(R.string.my_item_meta,
                 post.getCategory(), post.getPostedAgo()));
         showStatus(holder.tvPostStatus, post.getStatus());
+        if (onPostSelected != null) {
+            holder.itemView.setOnClickListener(view -> onPostSelected.accept(post.getId()));
+        }
     }
 
     @Override

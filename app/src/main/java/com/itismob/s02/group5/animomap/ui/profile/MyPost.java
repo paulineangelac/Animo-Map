@@ -1,7 +1,7 @@
 package com.itismob.s02.group5.animomap.ui.profile;
 
 /**
- * One community post made by the logged-in student, as shown on their Profile.
+ * One Community post in a Profile list.
  * Only New Place Recommendations go through moderator review, so only they have a status.
  */
 public class MyPost {
@@ -13,16 +13,22 @@ public class MyPost {
     public static final String STATUS_APPROVED = "APPROVED";
     public static final String STATUS_REJECTED = "REJECTED";
 
+    private final long id;
     private final String title;
     private final String category;
     private final String postedAgo;
     private final String status;
 
-    public MyPost(String title, String category, String postedAgo, String status) {
+    public MyPost(long id, String title, String category, String postedAgo, String status) {
+        this.id = id;
         this.title = title;
         this.category = category;
         this.postedAgo = postedAgo;
         this.status = status;
+    }
+
+    public long getId() {
+        return id;
     }
 
     public String getTitle() {
