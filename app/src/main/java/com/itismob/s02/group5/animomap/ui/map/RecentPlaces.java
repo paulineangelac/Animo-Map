@@ -26,16 +26,25 @@ public final class RecentPlaces {
         }
         return ids.toString();
     }
-    /** Rebuilds the list from {@link #encode()} text; ids that no longer exist are skipped. */
-    public static RecentPlaces decode(String saved) {
+    /**
+     * Rebuilds the list from {@link #encode()} text, using the matching places in allPlaces
+     * (usually PlaceRepository.getPlaces()). Ids that no longer exist are skipped.
+     */
+    public static RecentPlaces decode(String saved, List<MapPlace> allPlaces) {
         RecentPlaces recent = new RecentPlaces();
         if (saved == null || saved.isEmpty()) { return recent; }
         String[] ids = saved.split(",");
         // Saved newest first, so add oldest first to end up in the same order.
         for (int i = ids.length - 1; i >= 0; i--) {
-            MapPlace place = CampusMapData.findPlace(ids[i]);
+            MapPlace place = findById(allPlaces, ids[i]);
             if (place != null) { recent.add(place); }
         }
         return recent;
+    }
+    private static MapPlace findById(List<MapPlace> allPlaces, String id) {
+        for (MapPlace place : allPlaces) {
+            if (place.getId().equals(id)) { return place; }
+        }
+        return null;
     }
 }
