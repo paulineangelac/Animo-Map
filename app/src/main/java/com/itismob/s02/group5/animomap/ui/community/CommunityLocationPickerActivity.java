@@ -22,10 +22,12 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.snackbar.Snackbar;
 import com.itismob.s02.group5.animomap.R;
+import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
 import com.itismob.s02.group5.animomap.ui.map.CampusMapData;
 import com.itismob.s02.group5.animomap.ui.map.CampusMarkerIcons;
 import com.itismob.s02.group5.animomap.ui.map.MapPlace;
 import com.itismob.s02.group5.animomap.ui.map.MapSearchAdapter;
+import com.itismob.s02.group5.animomap.ui.map.PlaceRepository;
 import com.mapbox.common.MapboxOptions;
 import com.mapbox.geojson.Point;
 import com.mapbox.geojson.Polygon;
@@ -75,6 +77,8 @@ public class CommunityLocationPickerActivity extends AppCompatActivity {
     private MapView mapView;
     private boolean usingLocalStyle;
     private PointAnnotationManager selectionMarkers;
+    private PointAnnotationManager placeMarkers;
+    private final Map<String, MapPlace> placeByMarker = new HashMap<>();
     private Bitmap pinIcon;
 
     @Override
@@ -121,6 +125,20 @@ public class CommunityLocationPickerActivity extends AppCompatActivity {
         showSearchResults("");
         showSelection();
         showMode(pinMode);
+        loadPlaces();
+    }
+
+    /** Loads the latest campus places in the background, then refreshes the results and markers. */
+    private void loadPlaces() {
+        PlaceRepository repository = new PlaceRepository(this);
+        AnimoMapDatabase.runInBackground(() -> {
+            repository.loadPlaces();
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                showSearchResults(query.getText().toString().trim());
+                drawPlaceMarkers();
+            });
+        });
     }
 
     @Override
@@ -138,7 +156,7 @@ public class CommunityLocationPickerActivity extends AppCompatActivity {
 
     private void showSearchResults(String text) {
         List<MapPlace> matches = new ArrayList<>();
-        for (MapPlace place : CampusMapData.getPlaces()) {
+        for (MapPlace place : PlaceRepository.getPlaces()) {
             if (place.matches(text)) matches.add(place);
         }
         if (!text.isEmpty()) matches.sort(Comparator.comparingInt(place -> place.searchRank(text)));
@@ -237,13 +255,39 @@ public class CommunityLocationPickerActivity extends AppCompatActivity {
         border.lineWidth(1.5);
         border.bindTo(style);
 
-        PointAnnotationManager places = PointAnnotationManagerKt.createPointAnnotationManager(
+        placeMarkers = PointAnnotationManagerKt.createPointAnnotationManager(
                 AnnotationsUtils.getAnnotations(mapView), null);
-        places.setIconAllowOverlap(true);
-        places.setTextOptional(true);
+        placeMarkers.setIconAllowOverlap(true);
+        placeMarkers.setTextOptional(true);
+        placeMarkers.addClickListener(marker -> {
+            MapPlace place = placeByMarker.get(marker.getId());
+            if (place == null) return false;
+            choose(PostLocation.fromPlace(place));
+            return true;
+        });
+        drawPlaceMarkers();
+        selectionMarkers = PointAnnotationManagerKt.createPointAnnotationManager(
+                AnnotationsUtils.getAnnotations(mapView), null);
+        selectionMarkers.setIconAllowOverlap(true);
+        selectionMarkers.addClickListener(marker -> true);
+        GesturesUtils.getGestures(mapView).addOnMapClickListener(point -> {
+            if (!CampusMapData.isOnCampus(point.latitude(), point.longitude())) {
+                Snackbar.make(root, R.string.community_location_outside, Snackbar.LENGTH_SHORT).show();
+            } else {
+                choose(PostLocation.pin(this, point.latitude(), point.longitude()));
+            }
+            return true;
+        });
+        drawPin();
+    }
+
+    /** Draws a marker for every place that has one. Called again after the places reload. */
+    private void drawPlaceMarkers() {
+        if (placeMarkers == null) return;   // the map style hasn't loaded yet
+        placeMarkers.deleteAll();
+        placeByMarker.clear();
         Map<MapPlace.Category, Bitmap> icons = new EnumMap<>(MapPlace.Category.class);
-        Map<String, MapPlace> placeByMarker = new HashMap<>();
-        for (MapPlace place : CampusMapData.getPlaces()) {
+        for (MapPlace place : PlaceRepository.getPlaces()) {
             if (!place.hasMapMarker()) continue;
             Bitmap icon = icons.computeIfAbsent(place.getCategory(),
                     category -> CampusMarkerIcons.create(this, category, false));
@@ -260,28 +304,9 @@ public class CommunityLocationPickerActivity extends AppCompatActivity {
                         .withTextOffset(Arrays.asList(0.0,
                                 CampusMarkerIcons.sizeDp(place.getCategory(), false) / 24.0 + 0.15));
             }
-            PointAnnotation marker = places.create(options);
+            PointAnnotation marker = placeMarkers.create(options);
             placeByMarker.put(marker.getId(), place);
         }
-        places.addClickListener(marker -> {
-            MapPlace place = placeByMarker.get(marker.getId());
-            if (place == null) return false;
-            choose(PostLocation.fromPlace(place));
-            return true;
-        });
-        selectionMarkers = PointAnnotationManagerKt.createPointAnnotationManager(
-                AnnotationsUtils.getAnnotations(mapView), null);
-        selectionMarkers.setIconAllowOverlap(true);
-        selectionMarkers.addClickListener(marker -> true);
-        GesturesUtils.getGestures(mapView).addOnMapClickListener(point -> {
-            if (!CampusMapData.isOnCampus(point.latitude(), point.longitude())) {
-                Snackbar.make(root, R.string.community_location_outside, Snackbar.LENGTH_SHORT).show();
-            } else {
-                choose(PostLocation.pin(this, point.latitude(), point.longitude()));
-            }
-            return true;
-        });
-        drawPin();
     }
 
     private void choose(PostLocation chosen) {
