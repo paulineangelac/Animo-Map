@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
+   Backup rules for Android 11 and below. Android 12 and up use data_extraction_rules.xml.
    See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
+
+   Nothing is backed up, so a new install always starts with a fresh database and the original
+   demo data instead of restoring someone's old changes:
+   - database:   animomap.db (accounts, posts, reviews, groups, ...)
+   - sharedpref: login_session (who is logged in)
+   - file:       profile_photos and post_photos
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="file" path="." />
 </full-backup-content>

@@ -1,19 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
+   Backup and transfer rules for Android 12 and up. Android 11 and below use backup_rules.xml.
    See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+
+   Nothing is backed up to the cloud or copied to a new phone, so a new install always starts
+   with a fresh database and the original demo data:
+   - database:   animomap.db (accounts, posts, reviews, groups, ...)
+   - sharedpref: login_session (who is logged in)
+   - file:       profile_photos and post_photos
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="file" path="." />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="file" path="." />
     </device-transfer>
-    -->
 </data-extraction-rules>
