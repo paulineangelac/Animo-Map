@@ -44,6 +44,23 @@ public final class ProfilesTable {
                 "College of Computer Studies (CCS)", "BS Computer Science", "12345678");
     }
 
+    /*
+     * MORE DEMO PROFILES: for demo accounts 4 to 9 (UsersTable.insertMoreDemoAccounts).
+     * Carlo and Jay left theirs empty, so empty profiles can be tested too.
+     */
+    static void insertMoreDemoProfiles(SQLiteDatabase db) {
+        insertProfile(db, 4, "I know where every charging outlet on campus is.",
+                "College of Science (COS)", "BS Biology", "12211111");
+        insertProfile(db, 5, "Usually in Goks between classes.",
+                "Ramon V. del Rosario College of Business (RVR-COB)", "BS Accountancy", "12222222");
+        insertProfile(db, 6, "Coffee, books, and quiet corners.",
+                "College of Liberal Arts (CLA)", "BS Psychology", "12233333");
+        insertProfile(db, 7, "", "", "", "");
+        insertProfile(db, 8, "Sharing small campus finds.",
+                "College of Computer Studies (CCS)", "BS Information Systems", "12244444");
+        insertProfile(db, 9, "", "", "", "");
+    }
+
     // ---------- Helpers ----------
 
     private static void insertProfile(SQLiteDatabase db, long userId, String bio,

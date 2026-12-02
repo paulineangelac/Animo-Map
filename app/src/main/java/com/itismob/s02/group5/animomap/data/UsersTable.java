@@ -54,6 +54,25 @@ public final class UsersTable {
                 "2005-08-02", "student123", ROLE_STUDENT);
     }
 
+    /*
+     * MORE DEMO ACCOUNTS 4 to 9: the Community feed's sample authors.
+     * Only added to a brand-new database, because an older one may already use these IDs.
+     */
+    static void insertMoreDemoAccounts(SQLiteDatabase db) {
+        insertAccount(db, 4, "bea_reyes@dlsu.edu.ph", "bea_r", "Bea Reyes",
+                "2004-11-21", "student123", ROLE_STUDENT);
+        insertAccount(db, 5, "luis_dizon@dlsu.edu.ph", "luis_d", "Luis Dizon",
+                "2005-01-09", "student123", ROLE_STUDENT);
+        insertAccount(db, 6, "ana_mendoza@dlsu.edu.ph", "ana_m", "Ana Mendoza",
+                "2005-06-30", "student123", ROLE_STUDENT);
+        insertAccount(db, 7, "carlo_perez@dlsu.edu.ph", "carlo_p", "Carlo Perez",
+                "2004-09-17", "student123", ROLE_STUDENT);
+        insertAccount(db, 8, "nina_torres@dlsu.edu.ph", "nina_t", "Nina Torres",
+                "2005-04-05", "student123", ROLE_STUDENT);
+        insertAccount(db, 9, "jay_kho@dlsu.edu.ph", "jay_k", "Jay Kho",
+                "2004-12-12", "student123", ROLE_STUDENT);
+    }
+
     // ---------- Helpers ----------
 
     private static void insertAccount(SQLiteDatabase db, long id, String email, String username,
