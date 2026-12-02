@@ -1,6 +1,7 @@
 package com.itismob.s02.group5.animomap.ui.moderation;
 
 import android.content.Context;
+import android.text.format.DateUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -50,9 +51,18 @@ public class ReportedPostAdapter extends RecyclerView.Adapter<ReportedPostAdapte
         Context context = holder.itemView.getContext();
 
         holder.tvReportTitle.setText(report.getPostTitle());
-        holder.tvReportMeta.setText(context.getString(R.string.moderation_posted_by,
-                report.getAuthorName(), report.getReportCount()));
-        holder.tvReportReason.setText(context.getString(R.string.moderation_reason, report.getReason()));
+        holder.tvReportReason.setText(context.getString(R.string.moderation_reason, report.getReasons()));
+
+        // Who posted it and how many reported it, plus who decided and when (once it's handled)
+        String meta = context.getString(R.string.moderation_posted_by,
+                report.getAuthorName(), report.getReportCount());
+        if (!report.isOpen()) {
+            int decision = ReportedPost.STATUS_KEPT.equals(report.getStatus())
+                    ? R.string.report_status_kept : R.string.report_status_removed;
+            meta += "\n" + context.getString(R.string.moderation_decided_by, context.getString(decision),
+                    report.getDecidedByName(), timeAgo(report.getDecidedAt()));
+        }
+        holder.tvReportMeta.setText(meta);
 
         // Badge and buttons depend on the status
         switch (report.getStatus()) {
@@ -84,6 +94,12 @@ public class ReportedPostAdapter extends RecyclerView.Adapter<ReportedPostAdapte
     }
 
     // ---------- Helpers ----------
+
+    // Example: "2 hours ago"
+    private static String timeAgo(long time) {
+        return DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(),
+                DateUtils.MINUTE_IN_MILLIS).toString();
+    }
 
     // Sets the badge's text and colors (same look as the badges on Profile)
     private void showBadge(TextView badge, int labelRes, int textColorRes, int backgroundColorRes) {

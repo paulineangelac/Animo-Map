@@ -1,26 +1,39 @@
 package com.itismob.s02.group5.animomap.ui.moderation;
 
+import com.itismob.s02.group5.animomap.data.ReportsTable;
+
 /**
- * A community post that students reported, waiting for a moderator to act on it.
+ * One reported post in the moderator queue. All reports about the same post are grouped here.
  */
 public class ReportedPost {
 
-    public static final String STATUS_OPEN = "OPEN";          // waiting for a moderator
-    public static final String STATUS_KEPT = "KEPT";          // report dismissed, the post stays up
-    public static final String STATUS_REMOVED = "REMOVED";    // the post was taken down
+    public static final String STATUS_OPEN = ReportsTable.STATUS_OPEN;        // waiting for a moderator
+    public static final String STATUS_KEPT = ReportsTable.STATUS_KEPT;        // the post stays up
+    public static final String STATUS_REMOVED = ReportsTable.STATUS_REMOVED;  // the post was taken down
 
+    private final long postId;
     private final String postTitle;
     private final String authorName;
-    private final String reason;
+    private final String reasons;        // every different reason given, e.g. "Spam or selling, Wrong location"
     private final int reportCount;
-    private String status;
+    private final String status;
+    private final String decidedByName;  // the moderator, "" while open
+    private final long decidedAt;        // 0 while open
 
-    public ReportedPost(String postTitle, String authorName, String reason, int reportCount) {
+    public ReportedPost(long postId, String postTitle, String authorName, String reasons,
+                        int reportCount, String status, String decidedByName, long decidedAt) {
+        this.postId = postId;
         this.postTitle = postTitle;
         this.authorName = authorName;
-        this.reason = reason;
+        this.reasons = reasons;
         this.reportCount = reportCount;
-        this.status = STATUS_OPEN;   // every report starts open
+        this.status = status;
+        this.decidedByName = decidedByName;
+        this.decidedAt = decidedAt;
+    }
+
+    public long getPostId() {
+        return postId;
     }
 
     public String getPostTitle() {
@@ -31,8 +44,8 @@ public class ReportedPost {
         return authorName;
     }
 
-    public String getReason() {
-        return reason;
+    public String getReasons() {
+        return reasons;
     }
 
     public int getReportCount() {
@@ -43,8 +56,12 @@ public class ReportedPost {
         return status;
     }
 
-    public void setStatus(String status) {
-        this.status = status;
+    public String getDecidedByName() {
+        return decidedByName;
+    }
+
+    public long getDecidedAt() {
+        return decidedAt;
     }
 
     public boolean isOpen() {

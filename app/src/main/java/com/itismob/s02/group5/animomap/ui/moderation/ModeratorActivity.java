@@ -2,9 +2,14 @@ package com.itismob.s02.group5.animomap.ui.moderation;
 
 import android.graphics.Color;
 import android.os.Bundle;
+import android.text.TextUtils;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
+import android.widget.EditText;
 import android.widget.ImageButton;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -19,37 +24,47 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.itismob.s02.group5.animomap.R;
-import com.itismob.s02.group5.animomap.ui.profile.MyPost;
+import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.Session;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Moderator tools: approve or reject New Place Recommendations, and act on reported posts.
- * Only opens for a moderator. Everyone else is sent back.
+ * Moderator tools: approve or reject New Place Recommendations, and keep or remove reported posts.
+ * Everything is loaded from and saved to the database. Only opens for a moderator.
  */
 public class ModeratorActivity extends AppCompatActivity {
+
+    // Category names saved in the places table, in the same order as R.array.moderation_place_categories
+    private static final String[] CATEGORY_VALUES = {"FOOD", "STUDY", "HANGOUT", "RESTROOM", "BUILDING"};
 
     // Views
     private ImageButton btnBack;
     private TextView tvRecommendationsCount, tvReportsCount;
     private RecyclerView rvRecommendations, rvReports;
 
-    // The two lists and their adapters
-    private List<PlaceRecommendation> recommendations;
-    private List<ReportedPost> reports;
+    // The two lists (filled from the database) and their adapters
+    private final List<PlaceRecommendation> recommendations = new ArrayList<>();
+    private final List<ReportedPost> reports = new ArrayList<>();
     private RecommendationReviewAdapter recommendationAdapter;
     private ReportedPostAdapter reportAdapter;
+
+    private ModerationRepository moderation;
+    private long moderatorId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Only moderators can use this screen
+        // Only moderators can use this screen (decisions are checked again in the database)
         if (!UserRole.isModerator(this)) {
             Toast.makeText(this, "Only moderators can open this screen", Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
+        moderation = new ModerationRepository(this);
+        moderatorId = Session.getCurrentUserId(this);
 
         // Light status bar icons, since Animo Map always uses a dark background
         EdgeToEdge.enable(this,
@@ -80,12 +95,11 @@ public class ModeratorActivity extends AppCompatActivity {
         btnBack.setOnClickListener(v -> finish());
 
         // New Place Recommendations list
-        recommendations = ModerationDataSource.getRecommendations();
         recommendationAdapter = new RecommendationReviewAdapter(recommendations,
                 new RecommendationReviewAdapter.Listener() {
                     @Override
                     public void onApprove(PlaceRecommendation recommendation) {
-                        approve(recommendation);
+                        showApproveDialog(recommendation);
                     }
 
                     @Override
@@ -97,11 +111,11 @@ public class ModeratorActivity extends AppCompatActivity {
         rvRecommendations.setAdapter(recommendationAdapter);
 
         // Reported posts list
-        reports = ModerationDataSource.getReports();
         reportAdapter = new ReportedPostAdapter(reports, new ReportedPostAdapter.Listener() {
             @Override
             public void onKeep(ReportedPost report) {
-                keepPost(report);
+                runDecision(() -> moderation.keepPost(report.getPostId(), moderatorId),
+                        "Report closed. The post stays up.");
             }
 
             @Override
@@ -112,70 +126,167 @@ public class ModeratorActivity extends AppCompatActivity {
         rvReports.setLayoutManager(new LinearLayoutManager(this));
         rvReports.setAdapter(reportAdapter);
 
-        showCounts();
+        loadQueue();
     }
 
     /*
-     * APPROVE: marks the recommendation as Approved.
+     * LOAD QUEUE: reads both lists from the database in the background, then shows them.
      */
-    private void approve(PlaceRecommendation recommendation) {
-        recommendation.setStatus(MyPost.STATUS_APPROVED);
-        recommendationAdapter.notifyItemChanged(recommendations.indexOf(recommendation));
-        showCounts();
-        Toast.makeText(this, "Recommendation approved", Toast.LENGTH_SHORT).show();
+    private void loadQueue() {
+        AnimoMapDatabase.runInBackground(() -> {
+            List<PlaceRecommendation> loadedRecommendations = moderation.loadRecommendations();
+            List<ReportedPost> loadedReports = moderation.loadReportQueue();
+
+            runOnUiThread(() -> {
+                recommendations.clear();
+                recommendations.addAll(loadedRecommendations);
+                recommendationAdapter.notifyDataSetChanged();
+
+                reports.clear();
+                reports.addAll(loadedReports);
+                reportAdapter.notifyDataSetChanged();
+
+                showCounts();
+            });
+        });
     }
 
     /*
-     * REJECT: asks first, then marks the recommendation as Rejected.
+     * APPROVE: the moderator checks the name, category, and location first.
+     * "Add to map" makes a new place. "Already on map" links it to the place the post mentions.
+     */
+    private void showApproveDialog(PlaceRecommendation recommendation) {
+        View form = LayoutInflater.from(this).inflate(R.layout.dialog_approve_place, null);
+        EditText etName = form.findViewById(R.id.etApprovePlaceName);
+        Spinner spCategory = form.findViewById(R.id.spApprovePlaceCategory);
+        TextView tvLocation = form.findViewById(R.id.tvApprovePlaceLocation);
+
+        etName.setText(recommendation.getTitle());
+        ArrayAdapter<CharSequence> categoryAdapter = ArrayAdapter.createFromResource(
+                this, R.array.moderation_place_categories, android.R.layout.simple_spinner_item);
+        categoryAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spCategory.setAdapter(categoryAdapter);
+        tvLocation.setText(locationText(recommendation));
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(R.string.moderation_approve_title)
+                .setView(form)
+                .setPositiveButton(R.string.moderation_add_to_map, null)   // checked below before closing
+                .setNegativeButton(R.string.moderation_cancel, null);
+        if (recommendation.mentionsExistingPlace()) {
+            builder.setNeutralButton(R.string.moderation_link_existing, (dialog, which) ->
+                    runDecision(() -> moderation.approveAsExistingPlace(recommendation.getPostId(), moderatorId),
+                            "Approved and linked to " + recommendation.getExistingPlaceName()));
+        }
+        AlertDialog dialog = builder.show();
+
+        // "Add to map" only closes the dialog when the place name isn't empty
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String name = etName.getText().toString().trim();
+            if (TextUtils.isEmpty(name)) {
+                etName.setError("Enter the place name");
+                etName.requestFocus();
+                return;
+            }
+            String category = CATEGORY_VALUES[spCategory.getSelectedItemPosition()];
+            dialog.dismiss();
+            runDecision(() -> moderation.approveAsNewPlace(recommendation.getPostId(), moderatorId, name, category),
+                    "Approved. " + name + " is now on the map.");
+        });
+    }
+
+    /*
+     * REJECT: asks first. The post stays in the feed but never goes on the map.
      */
     private void confirmReject(PlaceRecommendation recommendation) {
         new AlertDialog.Builder(this)
                 .setTitle("Reject recommendation")
-                .setMessage("Reject \"" + recommendation.getTitle() + "\"?")
-                .setPositiveButton("Reject", (dialog, which) -> {
-                    recommendation.setStatus(MyPost.STATUS_REJECTED);
-                    recommendationAdapter.notifyItemChanged(recommendations.indexOf(recommendation));
-                    showCounts();
-                    Toast.makeText(this, "Recommendation rejected", Toast.LENGTH_SHORT).show();
-                })
+                .setMessage("Reject \"" + recommendation.getTitle() + "\"? It won't be added to the map.")
+                .setPositiveButton("Reject", (dialog, which) ->
+                        runDecision(() -> moderation.rejectRecommendation(recommendation.getPostId(), moderatorId),
+                                "Recommendation rejected"))
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
     /*
-     * KEEP POST: dismisses the report. The post stays up.
-     */
-    private void keepPost(ReportedPost report) {
-        report.setStatus(ReportedPost.STATUS_KEPT);
-        reportAdapter.notifyItemChanged(reports.indexOf(report));
-        showCounts();
-        Toast.makeText(this, "Report dismissed. The post stays up.", Toast.LENGTH_SHORT).show();
-    }
-
-    /*
-     * REMOVE POST: asks first, then marks the post as Removed.
+     * REMOVE POST: asks first. The post disappears from the feed, profiles, and old links.
      */
     private void confirmRemove(ReportedPost report) {
         new AlertDialog.Builder(this)
                 .setTitle("Remove post")
                 .setMessage("Remove \"" + report.getPostTitle() + "\" from Community?")
-                .setPositiveButton("Remove", (dialog, which) -> {
-                    report.setStatus(ReportedPost.STATUS_REMOVED);
-                    reportAdapter.notifyItemChanged(reports.indexOf(report));
-                    showCounts();
-                    Toast.makeText(this, "Post removed", Toast.LENGTH_SHORT).show();
-                })
+                .setPositiveButton("Remove", (dialog, which) ->
+                        runDecision(() -> moderation.removePost(report.getPostId(), moderatorId),
+                                "Post removed"))
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
     // ---------- Helpers ----------
 
+    // A moderator decision that runs in the database and returns what happened
+    private interface Decision {
+        ModerationRepository.DecisionResult run();
+    }
+
+    /*
+     * Saves a decision in the background, shows what happened, and reloads both lists.
+     */
+    private void runDecision(Decision decision, String doneMessage) {
+        AnimoMapDatabase.runInBackground(() -> {
+            ModerationRepository.DecisionResult result = decision.run();
+
+            runOnUiThread(() -> {
+                String message;
+                switch (result) {
+                    case DONE:
+                        message = doneMessage;
+                        break;
+                    case ALREADY_DECIDED:
+                        message = "This was already decided";
+                        break;
+                    case NO_LOCATION:
+                        message = "This recommendation has no location to put on the map";
+                        break;
+                    default:
+                        message = "Only moderators can do this";
+                        break;
+                }
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+                loadQueue();
+            });
+        });
+    }
+
+    // Where the new place would go: the student's pin, or the place the post mentions
+    private String locationText(PlaceRecommendation recommendation) {
+        if (recommendation.hasPin()) {
+            return getString(R.string.moderation_location_pin,
+                    recommendation.getLatitude(), recommendation.getLongitude());
+        }
+        if (recommendation.mentionsExistingPlace()) {
+            return getString(R.string.moderation_location_at, recommendation.getExistingPlaceName());
+        }
+        return recommendation.getPlaceName().isEmpty()
+                ? "No location given" : recommendation.getPlaceName();
+    }
+
     // Updates "n waiting for review" under each heading
     private void showCounts() {
-        tvRecommendationsCount.setText(getString(R.string.moderation_waiting_count,
-                ModerationDataSource.countPendingRecommendations()));
-        tvReportsCount.setText(getString(R.string.moderation_waiting_count,
-                ModerationDataSource.countOpenReports()));
+        int pendingRecommendations = 0;
+        for (PlaceRecommendation recommendation : recommendations) {
+            if (recommendation.isPending()) {
+                pendingRecommendations++;
+            }
+        }
+        int openReports = 0;
+        for (ReportedPost report : reports) {
+            if (report.isOpen()) {
+                openReports++;
+            }
+        }
+        tvRecommendationsCount.setText(getString(R.string.moderation_waiting_count, pendingRecommendations));
+        tvReportsCount.setText(getString(R.string.moderation_waiting_count, openReports));
     }
 }

@@ -25,4 +25,29 @@
     <string name="report_status_open">Needs review</string>
     <string name="report_status_kept">Kept</string>
     <string name="report_status_removed">Removed</string>
+
+    <!-- Decisions saved in the database, e.g. "Approved by Animo Map Moderator · 2 hours ago" -->
+    <string name="moderation_decided_by">%1$s by %2$s · %3$s</string>
+    <string name="moderation_pin_dropped">Pin dropped</string>
+
+    <!-- Approve dialog: the moderator checks the place before it goes on the map -->
+    <string name="moderation_approve_title">Approve recommendation</string>
+    <string name="moderation_approve_intro">Check the details before this place goes on the map.</string>
+    <string name="moderation_place_name">Place name</string>
+    <string name="moderation_place_category">Category</string>
+    <string name="moderation_place_location">Location</string>
+    <string name="moderation_location_pin">The student\'s pin (%1$.5f, %2$.5f)</string>
+    <string name="moderation_location_at">At %1$s</string>
+    <string name="moderation_add_to_map">Add to map</string>
+    <string name="moderation_link_existing">Already on map</string>
+    <string name="moderation_cancel">Cancel</string>
+
+    <!-- Category choices, in the same order as CATEGORY_VALUES in ModeratorActivity -->
+    <string-array name="moderation_place_categories">
+        <item>Food</item>
+        <item>Study area</item>
+        <item>Hangout area</item>
+        <item>Restroom</item>
+        <item>Building</item>
+    </string-array>
 </resources>
