@@ -65,11 +65,14 @@ public class PlaceRepositoryTest {
     }
 
     @Test
-    public void onlyTheSamplePlaceIsAHotspot() {
+    public void hotspotsAreTheComputedPopularPlaces() {
+        List<MapPlace> hotspots = PlaceRepository.getHotspots();
+        assertTrue(hotspots.size() <= PlacePopularityRepository.MAX_HOTSPOTS);
+        // A place is flagged as a hotspot exactly when it is in the computed hotspot list
         for (MapPlace place : places) {
-            assertEquals(place.getId(), CampusMapData.SAMPLE_HOTSPOT_ID.equals(place.getId()),
-                    place.isHotspot());
+            assertEquals(place.getId(), hotspots.contains(place), place.isHotspot());
         }
+        // The old fixed sample hotspot is just an ordinary place now
         assertNotNull(PlaceRepository.findPlace(CampusMapData.SAMPLE_HOTSPOT_ID));
     }
 
