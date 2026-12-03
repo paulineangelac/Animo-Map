@@ -76,6 +76,19 @@ Tests: `PlaceReviewRulesTest` (unit) and `PlaceReviewRepositoryTest` (emulator, 
 that are deleted afterwards). Known limits: moderators can't delete other students' reviews, and "Most Relevant" does not use
 votes because reviews have no votes table.
 
+### Recently Added places
+
+Shown in the Map search panel, above Recently searched, while the search box is empty. No schema
+change. Code: `PlaceRepository.getRecentlyAdded()` (`ui/map/`), shown by `MapFragment.showRecentlyAdded()`.
+
+- `loadPlaces()` also runs `SELECT _id FROM places WHERE source = 'COMMUNITY' AND published_at IS NOT NULL
+  ORDER BY published_at DESC LIMIT 5`, so the list is the 5 newest places a moderator approved.
+- Pending and rejected recommendations never appear: their place row is only created on approval.
+  A recommendation linked to an existing place adds nothing new, so it doesn't appear either.
+- The Map reloads places in `onResume`, so a place approved in Moderator tools shows up when the user
+  comes back. Tapping one opens its marker and place card, like a search result.
+- It follows the selected category chip, and is separate from Recently searched (places the user tapped).
+
 ### Photos
 
 Only the file location is saved in the database. The files are in the app's private storage:

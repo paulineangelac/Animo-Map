@@ -44,6 +44,7 @@
 
     <!-- Category choices, in the same order as CATEGORY_VALUES in ModeratorActivity -->
     <string-array name="moderation_place_categories">
+        <item>Choose a category</item>
         <item>Food</item>
         <item>Study area</item>
         <item>Hangout area</item>

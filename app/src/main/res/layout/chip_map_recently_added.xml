@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One Recently Added place, inflated for the Recently added row inside the search panel.
+     Tapping it opens the place on the map, like a search result. -->
+<com.google.android.material.chip.Chip
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    style="@style/Widget.Material3.Chip.Assist"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:textColor="@color/text_primary"
+    android:textSize="14sp"
+    app:chipMinHeight="36dp"
+    app:chipBackgroundColor="@color/surface_elevated"
+    app:chipCornerRadius="24dp"
+    app:chipIconSize="18dp"
+    app:chipIconTint="@color/accent_teal"
+    app:chipIconVisible="true"
+    app:chipStrokeColor="@color/border_subtle"
+    app:chipStrokeWidth="1dp" />
