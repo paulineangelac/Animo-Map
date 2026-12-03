@@ -43,4 +43,10 @@ public class RecentPlacesTest {
         assertTrue(RecentPlaces.decode(null, CampusMapData.getPlaces()).getPlaces().isEmpty());
         assertTrue(RecentPlaces.decode("", CampusMapData.getPlaces()).getPlaces().isEmpty());
     }
+
+    @org.junit.Test
+    public void eachAccountHasItsOwnSavedList() {
+        org.junit.Assert.assertNotEquals(RecentPlaces.prefKey(2), RecentPlaces.prefKey(3));
+        org.junit.Assert.assertEquals(RecentPlaces.prefKey(2), RecentPlaces.prefKey(2));
+    }
 }

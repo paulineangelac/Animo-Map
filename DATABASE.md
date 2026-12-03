@@ -76,6 +76,31 @@ Tests: `PlaceReviewRulesTest` (unit) and `PlaceReviewRepositoryTest` (emulator, 
 that are deleted afterwards). Known limits: moderators can't delete other students' reviews, and "Most Relevant" does not use
 votes because reviews have no votes table.
 
+### Recently Added, Popular Hotspots, and Recent Places
+
+Shown in the map search panel when the search box is empty, in this order: Recent, Recently added,
+Popular hotspots. The category chips filter all three. Tapping a row selects the place by its ID.
+Code: `PlacePopularityRepository` (SQL), `PlaceRepository` (loads and caches the lists),
+`MapSearchAdapter` (section headings), `MapFragment`.
+
+Data flow: `PlaceRepository.loadPlaces()` runs in the background when the map comes back into view.
+It asks `PlacePopularityRepository` for the hotspot IDs and the recently added IDs, flags the hotspot
+places, and caches both lists. A place's flame marker and "Hotspot" label come from that flag.
+
+| List | Tables read | Rules |
+|---|---|---|
+| Recently added | `places`, `posts` | `source = COMMUNITY`, `published_at` in the last 30 days, newest first, at most 5. The recommendation must still be `APPROVED` and `PUBLISHED`. Approvals that only link to an existing place add no new place. |
+| Popular hotspots | `places`, `reviews`, `post_votes`, `posts` | Last 30 days. 2 points per rating of 4 stars or more, 1 point per upvote on a published post about the place (its `place_id`, or the `approved_place_id` it became). At least 3 points, top 3. Ties go to the higher average rating, then the name. |
+| Recent places | none (SharedPreferences) | The last 6 places the account selected, saved under the key `recent_places_<userId>`. Kept separate from Recently added. |
+
+Pending and rejected recommendations are never places, so they can't appear in any list or on the
+map. A place is only created when a moderator approves the recommendation.
+
+Tests: `PlacePopularityRepositoryTest` (emulator, uses temporary students, places and posts that are
+deleted afterwards) and `RecentPlacesTest`. Known limits: the same place name can still be approved
+twice (no duplicate check at approval yet), and Recent places saved before this change (one shared list)
+are not carried over to accounts.
+
 ### Photos
 
 Only the file location is saved in the database. The files are in the app's private storage:
