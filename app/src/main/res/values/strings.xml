@@ -115,7 +115,7 @@
     <!-- Community feed -->
     <string name="community_create_post">Create Post</string>
     <string name="community_filter_recent">Most Recent</string>
-    <string name="community_filter_relevant">Most Relevant</string>
+    <string name="community_filter_relevant">Most Popular</string>
     <string name="community_filter_all">All Posts</string>
     <string name="community_filter_candidates">POI Candidate</string>
     <string name="community_photo_placeholder">Photo placeholder</string>
@@ -129,6 +129,8 @@
     <string name="community_category_candidates">POI Candidates</string>
     <string name="community_review_notice">Student recommendations are reviewed before becoming public map locations.</string>
     <string name="community_empty_feed">No posts in this category yet.</string>
+    <string name="community_load_failed">Could not load Community posts.</string>
+    <string name="community_vote_failed">Could not update your vote.</string>
     <string name="community_candidate_pending">POI Recommendation · Map location review pending</string>
     <string name="community_vote_count">%1$d</string>
     <plurals name="community_comments_count">

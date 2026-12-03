@@ -22,6 +22,7 @@ import com.mapbox.maps.MapView;
 import com.mapbox.maps.Style;
 
 import org.junit.Test;
+import org.junit.Before;
 import org.junit.runner.RunWith;
 import org.hamcrest.Matcher;
 
@@ -58,6 +59,11 @@ import static org.junit.Assert.fail;
 
 @RunWith(AndroidJUnit4.class)
 public class CreateCommunityPostTest {
+    @Before
+    public void signIn() throws Exception {
+        CommunityTestSupport.signIn(CommunityTestSupport.ALEX);
+    }
+
     @Test
     public void recommendationPublishesFromNamedLocationAndSurvivesActivityRecreation() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -80,8 +86,10 @@ public class CreateCommunityPostTest {
             waitFor(withId(R.id.community_picker_query));
             onView(withId(R.id.community_picker_query))
                     .perform(replaceText("St. La Salle Hall"), closeSoftKeyboard());
-            onView(allOf(withId(R.id.tv_search_result_name), withText("St. La Salle Hall")))
-                    .perform(click());
+            Matcher<View> campusPlace = allOf(withId(R.id.tv_search_result_name),
+                    withText("St. La Salle Hall"));
+            waitFor(campusPlace);
+            onView(campusPlace).perform(click());
             onView(withId(R.id.community_picker_confirm)).perform(click());
             waitFor(withId(R.id.create_post_location_label));
             onView(withId(R.id.create_post_location_label))
@@ -95,6 +103,7 @@ public class CreateCommunityPostTest {
             onView(withText("A new study nook")).check(matches(isDisplayed()));
 
             scenario.recreate();
+            waitFor(withText("A new study nook"));
             onView(withText("A new study nook")).check(matches(isDisplayed()));
             onView(withId(R.id.community_filter)).perform(click());
             onView(withContentDescription("Most Recent, selected")).check(matches(isDisplayed()));
@@ -111,8 +120,9 @@ public class CreateCommunityPostTest {
         try (ActivityScenario<CommunityLocationPickerActivity> scenario =
                      ActivityScenario.launchActivityForResult(CommunityLocationPickerActivity.class)) {
             onView(withId(R.id.community_picker_pin_mode)).perform(click());
-            onView(allOf(withId(R.id.community_picker_map), isAssignableFrom(MapView.class)))
-                    .perform(waitForCampusMap(), click());
+            Matcher<View> campusMap = allOf(withId(R.id.community_picker_map), isAssignableFrom(MapView.class));
+            waitFor(campusMap);
+            onView(campusMap).perform(waitForCampusMap(), click());
             waitFor(withId(R.id.community_picker_selection));
             onView(withId(R.id.community_picker_selection))
                     .check(matches(withText(containsString("Campus pin"))));
@@ -127,7 +137,8 @@ public class CreateCommunityPostTest {
     }
 
     @Test
-    public void importedPhotosSurviveDraftRecreationAndOpenFromFeedAndDetails() throws IOException {
+    public void importedPhotosSurviveDraftRecreationAndOpenFromFeedAndDetails() throws Exception {
+        CommunityTestSupport.signIn(CommunityTestSupport.MIKA);
         File first = photoFixture(Color.GREEN);
         File second = photoFixture(Color.BLUE);
         try (ActivityScenario<CreateCommunityPostActivity> scenario =
@@ -149,6 +160,7 @@ public class CreateCommunityPostTest {
             onView(withId(R.id.create_post_type_updates)).check(matches(isChecked()));
             onView(withId(R.id.create_post_description)).check(matches(withText("A post with two photos.")));
             onView(withId(R.id.create_post_submit)).perform(click());
+            CommunityTestSupport.awaitDatabase();
             assertEquals(Activity.RESULT_OK, scenario.getResult().getResultCode());
         } finally {
             first.delete();
@@ -157,6 +169,7 @@ public class CreateCommunityPostTest {
 
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             onView(withId(R.id.navigation_community)).perform(click());
+            waitFor(withText("A post with two photos."));
             onView(withText("A post with two photos.")).check(matches(isDisplayed()));
             Matcher<View> inTestCard = isDescendantOfA(allOf(withId(R.id.community_post_card),
                     hasDescendant(withText("A post with two photos."))));

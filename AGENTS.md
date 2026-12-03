@@ -27,10 +27,10 @@ This is an academic project for ITISMOB (Mobile Development) at De La Salle Univ
 
 Follow the existing repository configuration. Do not change technologies, SDK versions, or project architecture without approval.
 
-### Coding Standards, Code Quality & ITISMOB Course Concepts
+### Coding Standards, Code Quality & Course Concepts
 
 All code changes must follow clean-code practices and remain consistent with the existing Android project structure. Prioritize readability, maintainability, consistent naming conventions, proper formatting, and meaningful comments.
-Prefer beginner-friendly implementations based on ITISMOB course concepts, including:
+Prefer beginner-friendly implementations based on my course's course taught concepts, including:
 1. Android architecture, project structure, and debugging.
 2. Layouts, Views, and UI components.
 3. Activities, lifecycle, and Intents.
@@ -51,3 +51,19 @@ Use advanced technologies or external libraries only when necessary. Avoid overe
 - Do not implement future features unless requested.
 - Keep implementations simple, readable, and appropriate for a beginner Android developer.
 
+### Database Implementation
+
+- Use Android's native SQLite APIs (`SQLiteOpenHelper`, `SQLiteDatabase`, `ContentValues`, and `Cursor`).
+- Reuse the existing `AnimoMapDatabase`, database schema, repositories, models, session management, and background executor.
+- Do not introduce Room, Firebase, Realm, Supabase, ORMs, or other database frameworks without approval.
+- Prefer simple CRUD operations and readable SQL queries over complex abstractions.
+- Use parameterized queries, properly close database resources, and preserve existing records and migrations.
+- Do not create separate databases or duplicate existing database functionality.
+
+### Documentation
+
+- Document substantial feature implementations in the relevant project documentation.
+- Explain the files modified or created, database tables used, CRUD operations, and how data flows between the UI, repositories, and SQLite.
+- Add meaningful comments to important database methods in simple explanations.
+- Include beginner-friendly explanations, testing instructions, expected results, assumptions, and known limitations.
+- Only document functionality that has actually been implemented and verified.

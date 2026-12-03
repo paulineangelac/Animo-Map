@@ -1,28 +1,19 @@
 package com.itismob.s02.group5.animomap.ui.profile;
 
-import android.text.TextUtils;
-import android.text.format.DateUtils;
-
 import com.itismob.s02.group5.animomap.R;
-import com.itismob.s02.group5.animomap.ui.community.CommunityFeedDataSource;
-import com.itismob.s02.group5.animomap.ui.community.CommunityPost;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * Sample profiles for the students who posted in the Community feed.
- * Prototype: Firebase will load real profiles and posts in MCO3.
+ * Profile fallback for the prototype Groups screen, which opens profiles by display name.
  */
 public final class OtherUsersDataSource {
 
     private OtherUsersDataSource() {
     }
 
-    /*
-     * The sample students. Names match the post authors in CommunityFeedDataSource.
-     */
     private static List<OtherUser> getUsers() {
         List<OtherUser> users = new ArrayList<>();
         users.add(new OtherUser("Mika S.", "mika_s", "Always hunting for quiet study spots.",
@@ -52,27 +43,6 @@ public final class OtherUsersDataSource {
             }
         }
         return new OtherUser(name, makeUsername(name), "", "", "", 0);
-    }
-
-    /*
-     * POSTS: this student's posts from the Community feed, newest first.
-     * They have no status badge, because only the poster can see their review status.
-     */
-    public static List<MyPost> getPostsBy(String name) {
-        List<MyPost> posts = new ArrayList<>();
-        long now = System.currentTimeMillis();
-
-        for (CommunityPost post : CommunityFeedDataSource.getSamplePosts()) {
-            if (post.getAuthorName().equals(name)) {
-                String place = TextUtils.isEmpty(post.getLocationName())
-                        ? "Community post" : post.getLocationName();
-                // Example: "12 minutes ago"
-                String postedAgo = DateUtils.getRelativeTimeSpanString(
-                        post.getCreatedAtMillis(), now, DateUtils.MINUTE_IN_MILLIS).toString();
-                posts.add(new MyPost(post.getTitle(), place, postedAgo, MyPost.STATUS_NONE));
-            }
-        }
-        return posts;
     }
 
     // ---------- Helpers ----------

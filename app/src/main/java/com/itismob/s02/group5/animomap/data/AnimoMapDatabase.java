@@ -13,7 +13,8 @@ public class AnimoMapDatabase extends SQLiteOpenHelper {
     static final String DATABASE_NAME = "animomap.db";
     // 1: users. 2: profiles. 3: posts and reviews.
     // 4: places, post photos, comments, votes, reports, groups, and group members.
-    static final int DATABASE_VERSION = 4;
+    // 5: bookmarks for each account.
+    static final int DATABASE_VERSION = 5;
 
     private static AnimoMapDatabase instance;
 
@@ -85,6 +86,7 @@ public class AnimoMapDatabase extends SQLiteOpenHelper {
         CommentsTable.insertDemoComments(db);
         db.execSQL(PostVotesTable.CREATE_TABLE);
         PostVotesTable.insertDemoVotes(db);
+        db.execSQL(SavedPostsTable.CREATE_TABLE);
 
         // Reports (Moderation queue)
         db.execSQL(ReportsTable.CREATE_TABLE);
@@ -139,6 +141,10 @@ public class AnimoMapDatabase extends SQLiteOpenHelper {
             db.execSQL(ReportsTable.CREATE_TABLE);
             db.execSQL(GroupsTable.CREATE_TABLE);
             db.execSQL(GroupMembersTable.CREATE_TABLE);
+        }
+
+        if (oldVersion < 5) {
+            db.execSQL(SavedPostsTable.CREATE_TABLE);
         }
     }
 

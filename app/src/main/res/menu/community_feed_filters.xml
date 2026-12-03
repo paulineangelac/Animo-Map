@@ -13,5 +13,8 @@
         <item
             android:id="@+id/community_filter_poi_candidates"
             android:title="@string/community_filter_candidates" />
+        <item
+            android:id="@+id/community_filter_saved"
+            android:title="@string/community_saved_posts" />
     </group>
 </menu>

@@ -24,7 +24,7 @@ final class PostPhotoPagerAdapter extends RecyclerView.Adapter<PostPhotoPagerAda
     }
 
     static int count(CommunityPost post) {
-        return post.getImageResourceId() != 0 ? 1 : post.getPhotos().size();
+        return post.getPhotos().size();
     }
 
     @NonNull
@@ -47,13 +47,8 @@ final class PostPhotoPagerAdapter extends RecyclerView.Adapter<PostPhotoPagerAda
     @Override
     public void onBindViewHolder(@NonNull PhotoHolder holder, int position) {
         ImageView image = holder.image;
-        if (post.getImageResourceId() != 0) {
-            image.setImageResource(post.getImageResourceId());
-            image.setContentDescription(image.getContext().getString(R.string.community_photo_placeholder));
-        } else {
-            PostPhotoLoader.load(image, post.getPhotos().get(position), onClick == null ? 840 : 420,
-                    position + 1, getItemCount());
-        }
+        PostPhotoLoader.load(image, post.getPhotos().get(position), onClick == null ? 840 : 420,
+                position + 1, getItemCount());
         if (onClick != null) {
             image.setOnClickListener(view -> {
                 int current = holder.getBindingAdapterPosition();

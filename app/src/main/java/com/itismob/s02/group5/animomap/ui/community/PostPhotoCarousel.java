@@ -16,7 +16,7 @@ final class PostPhotoCarousel {
     private final RecyclerView photos;
     private final TextView counter;
     private final LinearLayoutManager layout;
-    private String postId;
+    private long postId = -1;
 
     PostPhotoCarousel(View row) {
         area = row.findViewById(R.id.community_post_photo_area);
@@ -41,7 +41,7 @@ final class PostPhotoCarousel {
 
     void bind(CommunityPost post, PostPhotoPagerAdapter.PhotoClick onPhotoClick) {
         // A count-only update should leave the visible photo in place.
-        if (post.getId().equals(postId)) return;
+        if (post.getId() == postId) return;
         postId = post.getId();
         int count = PostPhotoPagerAdapter.count(post);
         area.setVisibility(count == 0 ? View.GONE : View.VISIBLE);

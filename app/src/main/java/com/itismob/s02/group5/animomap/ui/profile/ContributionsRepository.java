@@ -7,6 +7,7 @@ import android.text.format.DateUtils;
 import com.itismob.s02.group5.animomap.R;
 import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
 import com.itismob.s02.group5.animomap.data.PostsTable;
+import com.itismob.s02.group5.animomap.data.SavedPostsTable;
 import com.itismob.s02.group5.animomap.ui.map.MapPlace;
 
 import java.util.ArrayList;
@@ -18,6 +19,7 @@ import java.util.List;
  * Call these methods inside AnimoMapDatabase.runInBackground(...), never on the main thread.
  */
 public class ContributionsRepository {
+    private static final String POSTS_BY_DATE = "p.created_at DESC, p._id DESC";
 
     private final AnimoMapDatabase database;
     private final Context context;   // for labels like "Campus Tips & Discoveries"
@@ -33,6 +35,15 @@ public class ContributionsRepository {
      */
     public List<MyPost> loadMyPosts(long userId) {
         return loadPosts("p.author_id = ?", String.valueOf(userId), true);
+    }
+
+    /** Private bookmarks use the current account, newest save first. */
+    public List<MyPost> loadSavedPosts(long userId) {
+        String join = " JOIN " + SavedPostsTable.TABLE_NAME + " b ON b."
+                + SavedPostsTable.COLUMN_POST_ID + " = p._id";
+        return queryPosts(join, "b." + SavedPostsTable.COLUMN_USER_ID + " = ?",
+                String.valueOf(userId), "b." + SavedPostsTable.COLUMN_CREATED_AT + " DESC, "
+                        + POSTS_BY_DATE, false);
     }
 
     /*
@@ -76,11 +87,15 @@ public class ContributionsRepository {
      * withStatus: true on your own Profile (shows the map status), false on someone else's.
      */
     private List<MyPost> loadPosts(String where, String value, boolean withStatus) {
+        return queryPosts("", where, value, POSTS_BY_DATE, withStatus);
+    }
+
+    private List<MyPost> queryPosts(String join, String where, String value, String order,
+                                    boolean withStatus) {
         String sql = "SELECT CASE WHEN p.title = '' THEN p.description ELSE p.title END, "   // posts without a title show their text
-                + "p.post_type, p.created_at, p.map_status "
-                + "FROM posts p JOIN users u ON u._id = p.author_id "
-                + "WHERE " + where + " AND p.publication_status = ? "
-                + "ORDER BY p.created_at DESC";
+                + "p.post_type, p.created_at, p.map_status, p._id "
+                + "FROM posts p JOIN users u ON u._id = p.author_id" + join
+                + " WHERE " + where + " AND p.publication_status = ? ORDER BY " + order;
 
         List<MyPost> posts = new ArrayList<>();
         long now = System.currentTimeMillis();
@@ -91,7 +106,8 @@ public class ContributionsRepository {
                 String postedAgo = DateUtils.getRelativeTimeSpanString(
                         cursor.getLong(2), now, DateUtils.MINUTE_IN_MILLIS).toString();
                 String status = withStatus ? cursor.getString(3) : MyPost.STATUS_NONE;
-                posts.add(new MyPost(cursor.getString(0), typeLabel(cursor.getString(1)), postedAgo, status));
+                posts.add(new MyPost(cursor.getLong(4), cursor.getString(0),
+                        typeLabel(cursor.getString(1)), postedAgo, status));
             }
         }
         return posts;

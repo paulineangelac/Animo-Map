@@ -7,6 +7,7 @@ import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewStub;
 import android.widget.EditText;
@@ -80,6 +81,8 @@ public class CommunityLocationPickerActivity extends AppCompatActivity {
     private PointAnnotationManager placeMarkers;
     private final Map<String, MapPlace> placeByMarker = new HashMap<>();
     private Bitmap pinIcon;
+    private List<MapPlace> campusPlaces = Collections.emptyList();
+    private boolean placesLoaded;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -122,23 +125,9 @@ public class CommunityLocationPickerActivity extends AppCompatActivity {
             setResult(RESULT_OK, new Intent().putExtra(EXTRA_LOCATION, location.toBundle()));
             finish();
         });
-        showSearchResults("");
         showSelection();
         showMode(pinMode);
         loadPlaces();
-    }
-
-    /** Loads the latest campus places in the background, then refreshes the results and markers. */
-    private void loadPlaces() {
-        PlaceRepository repository = new PlaceRepository(this);
-        AnimoMapDatabase.runInBackground(() -> {
-            repository.loadPlaces();
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                showSearchResults(query.getText().toString().trim());
-                drawPlaceMarkers();
-            });
-        });
     }
 
     @Override
@@ -156,13 +145,41 @@ public class CommunityLocationPickerActivity extends AppCompatActivity {
 
     private void showSearchResults(String text) {
         List<MapPlace> matches = new ArrayList<>();
-        for (MapPlace place : PlaceRepository.getPlaces()) {
+        for (MapPlace place : campusPlaces) {
             if (place.matches(text)) matches.add(place);
         }
         if (!text.isEmpty()) matches.sort(Comparator.comparingInt(place -> place.searchRank(text)));
         resultsAdapter.setPlaces(matches, false);
         findViewById(R.id.community_picker_empty)
-                .setVisibility(matches.isEmpty() ? View.VISIBLE : View.GONE);
+                .setVisibility(placesLoaded && matches.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    /** Loads the latest campus places in the background, then refreshes the results and markers. */
+    private void loadPlaces() {
+        PlaceRepository repository = new PlaceRepository(this);
+        AnimoMapDatabase.runInBackground(() -> {
+            List<MapPlace> places;
+            boolean failed = false;
+            try {
+                places = repository.loadPlaces();
+            } catch (RuntimeException e) {
+                Log.e("CommunityLocation", "Could not load campus places", e);
+                places = Collections.emptyList();
+                failed = true;
+            }
+            List<MapPlace> result = places;
+            boolean showError = failed;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                campusPlaces = result;
+                placesLoaded = true;
+                showSearchResults(query.getText().toString().trim());
+                drawPlaceMarkers();
+                if (pinMode && mapView == null) setupMap();
+                if (showError) Snackbar.make(root, R.string.community_places_load_failed,
+                        Snackbar.LENGTH_SHORT).show();
+            });
+        });
     }
 
     private void showMode(boolean showMap) {
@@ -173,7 +190,7 @@ public class CommunityLocationPickerActivity extends AppCompatActivity {
         styleMode(findViewById(R.id.community_picker_pin_mode), showMap);
         if (showMap) {
             hideKeyboard();
-            if (mapView == null) setupMap();
+            if (placesLoaded && mapView == null) setupMap();
         }
     }
 
@@ -287,7 +304,7 @@ public class CommunityLocationPickerActivity extends AppCompatActivity {
         placeMarkers.deleteAll();
         placeByMarker.clear();
         Map<MapPlace.Category, Bitmap> icons = new EnumMap<>(MapPlace.Category.class);
-        for (MapPlace place : PlaceRepository.getPlaces()) {
+        for (MapPlace place : campusPlaces) {
             if (!place.hasMapMarker()) continue;
             Bitmap icon = icons.computeIfAbsent(place.getCategory(),
                     category -> CampusMarkerIcons.create(this, category, false));
