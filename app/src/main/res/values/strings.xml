@@ -84,8 +84,22 @@
     </plurals>
     <string name="place_your_rating">Your rating</string>
     <string name="place_star_description">Rate %1$d out of 5 stars</string>
-    <string name="place_reviews_heading">Recent reviews</string>
+    <string name="place_reviews_heading">Reviews</string>
+    <!-- Same order as SORT_ORDERS in PlaceDetailsController -->
+    <string-array name="place_review_sort_options">
+        <item>Most Recent</item>
+        <item>Most Relevant</item>
+        <item>All Time</item>
+    </string-array>
     <string name="place_no_written_reviews">No written reviews yet. Be the first!</string>
+    <string name="place_no_recent_reviews">No written reviews in the last 30 days. Choose All Time to see older ones.</string>
+    <string name="place_review_you">You</string>
+    <string name="place_delete_review">Delete my review</string>
+    <string name="place_delete_review_title">Delete your review?</string>
+    <string name="place_delete_review_message">Your rating and written review of %1$s will be removed. This can\'t be undone.</string>
+    <string name="place_review_deleted">Review deleted</string>
+    <string name="place_review_too_long">Keep it to %1$d characters or fewer.</string>
+    <string name="place_review_save_failed">Couldn\'t save. Please try again.</string>
     <string name="place_show_all_reviews">Show all %1$d reviews</string>
     <string name="place_show_fewer_reviews">Show fewer reviews</string>
     <string name="place_review_hint">Write a review…</string>

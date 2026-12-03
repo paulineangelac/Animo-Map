@@ -409,6 +409,18 @@
                             android:textColor="@color/text_primary"
                             android:textSize="14sp"
                             android:textStyle="bold" />
+                        <!-- Sort options: Most Recent, Most Relevant, All Time -->
+                        <Spinner
+                            android:id="@+id/sp_map_review_sort"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:background="@drawable/bg_dialog_input"
+                            android:minHeight="48dp"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp"
+                            android:popupBackground="@color/surface_card"
+                            android:spinnerMode="dropdown" />
                         <LinearLayout
                             android:id="@+id/ll_map_reviews"
                             android:layout_width="match_parent"
@@ -442,6 +454,19 @@
                             android:text="@string/place_write_review"
                             android:textColor="@color/text_primary"
                             app:backgroundTint="@color/surface_elevated" />
+                        <!-- Only shown when the student has a rating or review for this place -->
+                        <TextView
+                            android:id="@+id/btn_map_delete_review"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:gravity="center"
+                            android:minHeight="48dp"
+                            android:text="@string/place_delete_review"
+                            android:textColor="@color/groups_error"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
                     </LinearLayout>
                 </LinearLayout>
             </ScrollView>
