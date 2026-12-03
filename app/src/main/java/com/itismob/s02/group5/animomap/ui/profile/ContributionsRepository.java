@@ -59,12 +59,12 @@ public class ContributionsRepository {
     }
 
     /*
-     * MY REVIEWS: the logged-in student's place reviews, newest first.
+     * MY REVIEWS: the logged-in student's place reviews, most recently written or edited first.
      */
     public List<MyReview> loadMyReviews(long userId) {
         String sql = "SELECT place.name, place.category, r.rating, r.comment "
                 + "FROM reviews r JOIN places place ON place._id = r.place_id "
-                + "WHERE r.user_id = ? ORDER BY r.created_at DESC";
+                + "WHERE r.user_id = ? ORDER BY COALESCE(r.updated_at, r.created_at) DESC, r._id DESC";
 
         List<MyReview> reviews = new ArrayList<>();
         try (Cursor cursor = database.getReadableDatabase().rawQuery(sql, new String[]{String.valueOf(userId)})) {
