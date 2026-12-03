@@ -4,6 +4,7 @@ package com.itismob.s02.group5.animomap.ui.groups;
 import com.itismob.s02.group5.animomap.R;
 import com.itismob.s02.group5.animomap.ui.map.CampusMapData;
 import com.itismob.s02.group5.animomap.ui.map.MapPlace;
+import com.itismob.s02.group5.animomap.ui.map.PlaceRepository;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -253,7 +254,13 @@ public final class GroupsDataSource {
             }
             return null;
         }
-        return SAMPLE_PRESENCE.get(member.getUsername());
+        CampusPresence sample = SAMPLE_PRESENCE.get(member.getUsername());
+        if (sample == null) {
+            return null;
+        }
+        // Sample presence stores a place ID. The name is looked up now, because the places
+        // may not have been loaded from the database yet when SAMPLE_PRESENCE was created.
+        return new CampusPresence(buildingName(sample.getBuildingName()), sample.getUpdatedAtMillis());
     }
 
     /** How many members of the group are sharing their building right now. */
@@ -283,7 +290,7 @@ public final class GroupsDataSource {
     /** Names of the campus buildings a student can choose to share. */
     public static List<String> getCampusBuildingNames() {
         List<String> names = new ArrayList<>();
-        for (MapPlace place : CampusMapData.getPlaces()) {
+        for (MapPlace place : PlaceRepository.getPlaces()) {
             // Buildings have their own marker. Classrooms are also BUILDING places but have no marker.
             if (place.getCategory() == MapPlace.Category.BUILDING && place.hasMapMarker()) {
                 names.add(place.getName());
@@ -337,20 +344,21 @@ public final class GroupsDataSource {
     /*
      * Some sample students are sharing their building, as of a few minutes before the app opened.
      * Luis and Carlo aren't sharing, so their rows show "Not sharing their location".
+     * The building is saved as a place ID here. getPresence() turns it into a name.
      */
     private static Map<String, CampusPresence> createSamplePresence() {
         long now = System.currentTimeMillis();
         long minute = 60L * 1000;
         Map<String, CampusPresence> presence = new HashMap<>();
-        presence.put("mika_s", new CampusPresence(buildingName("gokongwei"), now - 2 * minute));
-        presence.put("nina_t", new CampusPresence(buildingName("andrew"), now - 5 * minute));
-        presence.put("bea_r", new CampusPresence(buildingName(CampusMapData.HENRY_SY), now - 15 * minute));
-        presence.put("ana_m", new CampusPresence(buildingName("velasco"), now - 38 * minute));
+        presence.put("mika_s", new CampusPresence("gokongwei", now - 2 * minute));
+        presence.put("nina_t", new CampusPresence("andrew", now - 5 * minute));
+        presence.put("bea_r", new CampusPresence(CampusMapData.HENRY_SY, now - 15 * minute));
+        presence.put("ana_m", new CampusPresence("velasco", now - 38 * minute));
         return presence;
     }
 
     private static String buildingName(String placeId) {
-        MapPlace place = CampusMapData.findPlace(placeId);
+        MapPlace place = PlaceRepository.findPlace(placeId);
         return place == null ? placeId : place.getName();
     }
 }
