@@ -573,6 +573,38 @@
                 app:chipSpacingHorizontal="6dp" />
         </HorizontalScrollView>
 
+        <!-- Recently Added: student-recommended places a moderator approved, newest first.
+     Only shown while the search box is empty and there is at least one such place. -->
+        <LinearLayout
+            android:id="@+id/map_recently_added_section"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="8dp"
+                android:text="@string/map_recently_added_heading"
+                android:textColor="@color/text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:scrollbars="none">
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/map_recently_added_group"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:singleLine="true"
+                    app:chipSpacingHorizontal="6dp" />
+            </HorizontalScrollView>
+        </LinearLayout>
+
         <TextView
             android:id="@+id/tv_map_search_results_heading"
             android:layout_width="match_parent"

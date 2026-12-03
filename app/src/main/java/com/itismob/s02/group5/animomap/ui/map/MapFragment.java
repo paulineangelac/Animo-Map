@@ -115,6 +115,9 @@ public class MapFragment extends Fragment {
     private LinearLayout searchPanel;
     private TextView searchPrompt, searchHeading, searchEmpty;
     private MapSearchAdapter searchAdapter;
+    // Recently Added: newly approved community places, shown above Recently searched
+    private View recentlyAddedSection;
+    private ChipGroup recentlyAddedGroup;
     private RecentPlaces recentPlaces = new RecentPlaces();
     private boolean suppressSearchChange;
     private OnBackPressedCallback searchBackCallback;
@@ -770,6 +773,8 @@ public class MapFragment extends Fragment {
     // ---- Search, selection, and the place card ----
 
     private void setupSearch(View view) {
+        recentlyAddedSection = view.findViewById(R.id.map_recently_added_section);
+        recentlyAddedGroup = view.findViewById(R.id.map_recently_added_group);
         setupSearchFilters(view);
         RecyclerView results = view.findViewById(R.id.rv_map_search_results);
         searchAdapter = new MapSearchAdapter(place -> select(place, true));
@@ -898,6 +903,28 @@ public class MapFragment extends Fragment {
         searchAdapter.setPlaces(matches, recents);
         searchEmpty.setText(recents ? R.string.map_search_no_recent : R.string.map_search_empty);
         searchEmpty.setVisibility(matches.isEmpty() ? View.VISIBLE : View.GONE);
+        showRecentlyAdded(recents);
+    }
+    /**
+     * RECENTLY ADDED: places students recommended that a moderator approved, newest first.
+     * Shown only while the search box is empty, and it follows the selected filter chip.
+     * Tapping one opens it on the map with its marker and details, like a search result.
+     */
+    private void showRecentlyAdded(boolean show) {
+        recentlyAddedGroup.removeAllViews();
+        if (show) {
+            for (MapPlace place : PlaceRepository.getRecentlyAdded()) {
+                if (category != null && place.getCategory() != category) { continue; }
+                Chip chip = (Chip) getLayoutInflater().inflate(R.layout.chip_map_recently_added,
+                        recentlyAddedGroup, false);
+                chip.setText(place.getName());
+                chip.setChipIconResource(MapPlace.glyphRes(place));
+                chip.setContentDescription(getString(R.string.map_recently_added_description, place.getName()));
+                chip.setOnClickListener(v -> select(place, true));
+                recentlyAddedGroup.addView(chip);
+            }
+        }
+        recentlyAddedSection.setVisibility(recentlyAddedGroup.getChildCount() > 0 ? View.VISIBLE : View.GONE);
     }
     private void addRecentPlace(MapPlace place) {
         recentPlaces.add(place);

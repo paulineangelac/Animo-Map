@@ -37,7 +37,9 @@ import java.util.List;
 public class ModeratorActivity extends AppCompatActivity {
 
     // Category names saved in the places table, in the same order as R.array.moderation_place_categories
-    private static final String[] CATEGORY_VALUES = {"FOOD", "STUDY", "HANGOUT", "RESTROOM", "BUILDING"};
+    // Position 0 is the "Choose a category" prompt, so it has no value.
+    // Position 0 is the "Choose a category" prompt, so it has no value.
+    private static final String[] CATEGORY_VALUES = {null, "FOOD", "STUDY", "HANGOUT", "RESTROOM", "BUILDING"};
 
     // Views
     private ImageButton btnBack;
@@ -189,6 +191,11 @@ public class ModeratorActivity extends AppCompatActivity {
                 return;
             }
             String category = CATEGORY_VALUES[spCategory.getSelectedItemPosition()];
+            if (category == null) {
+                Toast.makeText(this, "Choose a category", Toast.LENGTH_SHORT).show();
+                spCategory.performClick();   // opens the category list
+                return;
+            }
             dialog.dismiss();
             runDecision(() -> moderation.approveAsNewPlace(recommendation.getPostId(), moderatorId, name, category),
                     "Approved. " + name + " is now on the map.");
