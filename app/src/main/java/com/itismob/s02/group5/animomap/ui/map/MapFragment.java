@@ -1,6 +1,7 @@
 package com.itismob.s02.group5.animomap.ui.map;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -44,6 +45,7 @@ import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.itismob.s02.group5.animomap.R;
+import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
 import com.mapbox.bindgen.DataRef;
 import com.mapbox.bindgen.Value;
 import com.mapbox.common.MapboxOptions;
@@ -121,6 +123,8 @@ public class MapFragment extends Fragment {
     private PlaceDetailsController details;
     private ChipGroup filters, searchFilters;
     private MapPlace selected;
+    // A place to select once the places finish loading (after Android closed the app in the background)
+    private String pendingSelectedId;
     private MapPlace.Category category;
     private boolean demo, routingMode, updatingUi, focusRequested;
     private int selectedRouteIndex = 0;
@@ -180,10 +184,13 @@ public class MapFragment extends Fragment {
         if (state != null) {
             String savedCategory = state.getString("map.category");
             category = savedCategory == null ? null : MapPlace.Category.valueOf(savedCategory);
-            selected = CampusMapData.findPlace(state.getString("map.selected"));
+            String savedPlaceId = state.getString("map.selected");
+            selected = PlaceRepository.findPlace(savedPlaceId);
+            // Places may not be loaded yet, so onPlacesLoaded() selects it once they are.
+            pendingSelectedId = selected == null ? savedPlaceId : null;
             demo = state.getBoolean("map.demo") && selected != null
                     && CampusMapData.hasDemoRoute(selected.getId());
-            routingMode = state.getBoolean("map.routing_mode");
+            routingMode = state.getBoolean("map.routing_mode") && selected != null;
             selectedRouteIndex = state.getInt("map.selected_route_index", 0);
             if (routingMode && selected != null) {
                 currentRouteOptions = CampusRoutePlanner.getRouteOptions(getRouteOrigin(), selected);
@@ -280,6 +287,8 @@ public class MapFragment extends Fragment {
     @Override public void onResume() {
         super.onResume();
         syncGpsUpdates();
+        // Load again every time, so places approved by a moderator appear when the user comes back.
+        loadPlaces();
     }
 
     @Override public void onHiddenChanged(boolean hidden) {
@@ -288,6 +297,46 @@ public class MapFragment extends Fragment {
         updateBackCallbacks();
         syncGpsUpdates();
         if (hidden && search.hasFocus()) { hideKeyboard(); }
+    }
+
+    // ---- Places from the database ----
+
+    /** Loads the campus places in the background, then shows them with onPlacesLoaded(). */
+    private void loadPlaces() {
+        PlaceRepository repository = new PlaceRepository(requireContext());
+        View requestedView = root;
+        AnimoMapDatabase.runInBackground(() -> {
+            repository.loadPlaces();
+            Activity activity = getActivity();
+            if (activity == null) { return; }
+            activity.runOnUiThread(() -> {
+                // The screen may have closed or been rebuilt while loading
+                if (isAdded() && getView() == requestedView) { onPlacesLoaded(); }
+            });
+        });
+    }
+
+    /**
+     * The place list was just rebuilt, so the selected place and recent places are looked up
+     * again by ID. Markers and search results are redrawn to include any newly approved places.
+     */
+    private void onPlacesLoaded() {
+        String selectedId = selected != null ? selected.getId() : pendingSelectedId;
+        boolean wasSelected = selected != null;
+        selected = PlaceRepository.findPlace(selectedId);
+        pendingSelectedId = null;
+        if (selected == null) {
+            demo = false;
+            routingMode = false;
+        }
+        loadRecentPlaces();
+        updateSearchResults(search.getText().toString().trim());
+        if (wasSelected == (selected != null)) {
+            renderMap();   // same place card as before, so only the markers change
+        } else {
+            render();      // a saved place was restored, or the selected place no longer exists
+            focusRequested = selected != null;
+        }
     }
 
     // ---- Mapbox ----
@@ -442,7 +491,7 @@ public class MapFragment extends Fragment {
                     .withLineWidth(6.0));
         }
         List<MapPlace> shown = new ArrayList<>();
-        for (MapPlace place : CampusMapData.getPlaces()) {
+        for (MapPlace place : PlaceRepository.getPlaces()) {
             if (CampusMapData.isShownOnMap(place, selected, category, demo)) { shown.add(place); }
         }
         int labelColor = ContextCompat.getColor(requireContext(), R.color.text_primary);
@@ -506,7 +555,7 @@ public class MapFragment extends Fragment {
     private void focusOnRoute() {
         List<Point> points = new ArrayList<>();
         for (double[] p : CampusMapData.getDemoRoutePoints()) { points.add(Point.fromLngLat(p[1], p[0])); }
-        MapPlace origin = CampusMapData.findPlace(CampusMapData.LASALLE);
+        MapPlace origin = PlaceRepository.findPlace(CampusMapData.LASALLE);
         if (origin != null) { points.add(Point.fromLngLat(origin.getLongitude(), origin.getLatitude())); }
         points.add(Point.fromLngLat(selected.getLongitude(), selected.getLatitude()));
         EdgeInsets fit = new EdgeInsets(padding.getTop() + dp(24), padding.getLeft() + dp(24),
@@ -522,9 +571,9 @@ public class MapFragment extends Fragment {
             return manual;
         }
         if (selected != null && selected.getId().equals(CampusMapData.LASALLE)) {
-            return CampusMapData.findPlace(CampusMapData.HENRY_SY);
+            return PlaceRepository.findPlace(CampusMapData.HENRY_SY);
         }
-        return CampusMapData.findPlace(CampusMapData.LASALLE);
+        return PlaceRepository.findPlace(CampusMapData.LASALLE);
     }
 
     @OptIn(markerClass = MapboxDelicateApi.class)
@@ -660,10 +709,7 @@ public class MapFragment extends Fragment {
                 .zoom(Math.max(mapboxMap.getCameraState().getZoom(), FOCUS_ZOOM)).build());
     }
     private void showLocationPicker() {
-        List<MapPlace> buildings = new ArrayList<>();
-        for (MapPlace place : CampusMapData.getPlaces()) {
-            if (place.getCategory() == MapPlace.Category.BUILDING) { buildings.add(place); }
-        }
+        List<MapPlace> buildings = PlaceRepository.getBuildings();
         String[] names = new String[buildings.size()];
         for (int i = 0; i < names.length; i++) { names[i] = buildings.get(i).getName(); }
         MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(requireContext())
@@ -679,10 +725,7 @@ public class MapFragment extends Fragment {
         dialog.show();
     }
     private void showRouteOriginPicker(Runnable onSelected) {
-        List<MapPlace> buildings = new ArrayList<>();
-        for (MapPlace place : CampusMapData.getPlaces()) {
-            if (place.getCategory() == MapPlace.Category.BUILDING) { buildings.add(place); }
-        }
+        List<MapPlace> buildings = PlaceRepository.getBuildings();
         String[] names = new String[buildings.size()];
         for (int i = 0; i < names.length; i++) { names[i] = buildings.get(i).getName(); }
         new MaterialAlertDialogBuilder(requireContext())
@@ -799,7 +842,8 @@ public class MapFragment extends Fragment {
     /** Loads the saved recent places. Starts empty on a fresh install. */
     private void loadRecentPlaces() {
         recentPlaces = RecentPlaces.decode(requireContext()
-                .getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_RECENT, ""));
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_RECENT, ""),
+                PlaceRepository.getPlaces());
     }
     private void openSearch() {
         syncSearchChips();
@@ -836,7 +880,7 @@ public class MapFragment extends Fragment {
         if (recents) {
             matches.addAll(recentPlaces.getPlaces());
         } else {
-            for (MapPlace place : CampusMapData.getPlaces()) {
+            for (MapPlace place : PlaceRepository.getPlaces()) {
                 if (place.matches(query)) { matches.add(place); }
             }
         }

@@ -11,7 +11,8 @@ public final class UserLocation {
 
     /** Id of the manually chosen building, or null if none. */
     public static String getManualPlaceId() { return manualPlaceId; }
-    public static MapPlace getManualPlace() { return CampusMapData.findPlace(manualPlaceId); }
+    /** The manually chosen building from the loaded places, or null if none (or not loaded yet). */
+    public static MapPlace getManualPlace() { return PlaceRepository.findPlace(manualPlaceId); }
     public static void setManualPlaceId(String placeId) { manualPlaceId = placeId; }
     public static void clear() { manualPlaceId = null; }
 }

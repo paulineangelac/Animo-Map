@@ -89,7 +89,8 @@ public class CampusMapDataTest {
         UserLocation.clear();
         assertNull(UserLocation.getManualPlace());
         UserLocation.setManualPlaceId(CampusMapData.HENRY_SY);
-        assertEquals(CampusMapData.HENRY_SY, UserLocation.getManualPlace().getId());
+        // getManualPlace() looks the building up in the loaded places (see PlaceRepositoryTest)
+        assertEquals(CampusMapData.HENRY_SY, UserLocation.getManualPlaceId());
         UserLocation.clear();
         assertNull(UserLocation.getManualPlaceId());
     }

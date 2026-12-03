@@ -36,10 +36,11 @@ public class RecentPlacesTest {
         recent.add(place("connon"));
         recent.add(place("razon"));
         assertEquals("razon,connon", recent.encode());
-        RecentPlaces restored = RecentPlaces.decode("razon,no_such_place,connon");
+        RecentPlaces restored = RecentPlaces.decode("razon,no_such_place,connon",
+                CampusMapData.getPlaces());
         assertEquals(2, restored.getPlaces().size());
         assertEquals("razon", restored.getPlaces().get(0).getId());
-        assertTrue(RecentPlaces.decode(null).getPlaces().isEmpty());
-        assertTrue(RecentPlaces.decode("").getPlaces().isEmpty());
+        assertTrue(RecentPlaces.decode(null, CampusMapData.getPlaces()).getPlaces().isEmpty());
+        assertTrue(RecentPlaces.decode("", CampusMapData.getPlaces()).getPlaces().isEmpty());
     }
 }
