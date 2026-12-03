@@ -61,6 +61,7 @@ writes `reviews` (joined with `users` for the author's name), and the card redra
 | Rate | `saveRating` | `INSERT` the first time, `UPDATE` after | 1 to 5 stars only. Rating again edits the same row and keeps the text. |
 | Write or edit a review | `saveReview` | `UPDATE` the student's row | Needs a rating first. Text is trimmed, needs a letter or number, max 300 characters. |
 | Show a place | `loadReviews` | `COUNT`/`AVG`, the student's row, the written reviews | Count and average include ratings with no text. |
+| Delete | `deleteReview` | `DELETE` the student's row | Removes the stars and text together, only for the logged-in student. The place card asks first. |
 | My Reviews | `ContributionsRepository.loadMyReviews` | `SELECT` | Most recently written or edited first. |
 
 One review per student per place is enforced by `UNIQUE (user_id, place_id)`.
@@ -72,7 +73,7 @@ Sort options (written reviews only). "Last change" is `updated_at`, or `created_
 - **All Time**: every written review, oldest first.
 
 Tests: `PlaceReviewRulesTest` (unit) and `PlaceReviewRepositoryTest` (emulator, uses temporary students
-that are deleted afterwards). Known limits: reviews can't be deleted, and "Most Relevant" does not use
+that are deleted afterwards). Known limits: moderators can't delete other students' reviews, and "Most Relevant" does not use
 votes because reviews have no votes table.
 
 ### Photos

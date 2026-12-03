@@ -44,6 +44,7 @@ public class PlaceDetailsController {
     private final View detailsGroup;
     private final LinearLayout starsRow, reviewsList;
     private final Spinner sortSpinner;
+    private final View deleteButton;
     private final ImageView[] starViews = new ImageView[5];
     private MapPlace place;
     private boolean detailsOpen;
@@ -79,6 +80,8 @@ public class PlaceDetailsController {
             notifyContentChanged();
         });
         root.findViewById(R.id.btn_map_write_review).setOnClickListener(view -> openReviewDialog());
+        deleteButton = root.findViewById(R.id.btn_map_delete_review);
+        deleteButton.setOnClickListener(view -> confirmDeleteReview());
     }
 
     public void setOnContentChangedListener(Runnable listener) {
@@ -195,6 +198,31 @@ public class PlaceDetailsController {
         });
     }
 
+    /** Asks before deleting, since the rating and the written review cannot be brought back. */
+    private void confirmDeleteReview() {
+        if (place == null) { return; }
+        final String placeId = place.getId();
+        new AlertDialog.Builder(context)
+                .setTitle(R.string.place_delete_review_title)
+                .setMessage(context.getString(R.string.place_delete_review_message, place.getName()))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.place_delete_review, (dialog, which) -> deleteReview(placeId))
+                .show();
+    }
+
+    /** Deletes the student's review in the background, then reloads the card. */
+    private void deleteReview(String placeId) {
+        final long userId = Session.getCurrentUserId(context);
+        AnimoMapDatabase.runInBackground(() -> {
+            boolean deleted = repository.deleteReview(userId, placeId);
+            detailsGroup.post(() -> {
+                Toast.makeText(context, deleted ? R.string.place_review_deleted
+                        : R.string.place_review_save_failed, Toast.LENGTH_SHORT).show();
+                if (place != null && place.getId().equals(placeId)) { loadReviews(); }
+            });
+        });
+    }
+
     // ---------- Showing the loaded reviews ----------
 
     private void showRatingSummary() {
@@ -208,6 +236,8 @@ public class PlaceDetailsController {
 
     private void showMyRating() {
         int mine = loaded == null ? 0 : loaded.myRating;
+        // A rating always means the student has a review row, so there is something to delete
+        deleteButton.setVisibility(mine > 0 ? View.VISIBLE : View.GONE);
         int filled = ContextCompat.getColor(context, R.color.accent_teal);
         int empty = ContextCompat.getColor(context, R.color.text_secondary);
         for (int i = 0; i < starViews.length; i++) {

@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -130,6 +131,27 @@ public class PlaceReviewRepositoryTest {
         assertEquals(1, forB.written.size());
         assertEquals(false, forB.written.get(0).isMine());
         assertEquals("Test Reviewer A", forB.written.get(0).getAuthor());
+    }
+
+    @Test
+    public void deletingRemovesOnlyTheStudentsOwnReview() {
+        repository.saveRating(userA, PLACE, 5);
+        repository.saveReview(userA, PLACE, "Will delete this");
+        repository.saveRating(userB, PLACE, 3);
+
+        assertTrue(repository.deleteReview(userA, PLACE));
+        assertFalse("nothing left to delete", repository.deleteReview(userA, PLACE));
+
+        Reviews reviews = repository.loadReviews(PLACE, userA, SortOrder.ALL_TIME);
+        assertEquals(1, reviews.count);                  // B's rating is still there
+        assertEquals(3.0, reviews.average, 0.0001);
+        assertEquals(0, reviews.myRating);
+        assertEquals("", reviews.myComment);
+        assertTrue(reviews.written.isEmpty());
+
+        // After deleting, the student can rate and review the same place again
+        assertEquals(SaveResult.SAVED, repository.saveRating(userA, PLACE, 4));
+        assertEquals(2, repository.loadReviews(PLACE, userA, SortOrder.ALL_TIME).count);
     }
 
     @Test

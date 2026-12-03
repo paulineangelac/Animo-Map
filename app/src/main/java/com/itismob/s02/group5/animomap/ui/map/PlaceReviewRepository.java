@@ -146,6 +146,17 @@ public class PlaceReviewRepository {
         return rowsChanged == 0 ? SaveResult.NEED_RATING : SaveResult.SAVED;
     }
 
+    /*
+     * DELETE REVIEW: removes the student's whole review of a place (the stars and the text).
+     * Only their own row is deleted. Returns false if they had no review there.
+     */
+    public boolean deleteReview(long userId, String placeId) {
+        SQLiteDatabase db = database.getWritableDatabase();
+        int rowsDeleted = db.delete(ReviewsTable.TABLE_NAME, "user_id = ? AND place_id = ?",
+                new String[]{String.valueOf(userId), placeId});
+        return rowsDeleted > 0;
+    }
+
     // ---------- Validation (no database needed) ----------
 
     /** A rating must be a whole number of stars from 1 to 5. */
