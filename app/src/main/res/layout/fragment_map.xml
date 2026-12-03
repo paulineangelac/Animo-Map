@@ -409,6 +409,18 @@
                             android:textColor="@color/text_primary"
                             android:textSize="14sp"
                             android:textStyle="bold" />
+                        <!-- Sort options: Most Recent, Most Relevant, All Time -->
+                        <Spinner
+                            android:id="@+id/sp_map_review_sort"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:background="@drawable/bg_dialog_input"
+                            android:minHeight="48dp"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp"
+                            android:popupBackground="@color/surface_card"
+                            android:spinnerMode="dropdown" />
                         <LinearLayout
                             android:id="@+id/ll_map_reviews"
                             android:layout_width="match_parent"
