@@ -31,8 +31,9 @@ import java.util.Locale;
 public class RegisterActivity extends AppCompatActivity {
 
     private static final int MIN_PASSWORD_LENGTH = 8;
-    private static final int MIN_USERNAME_LENGTH = 3;
-    private static final int MAX_USERNAME_LENGTH = 30;
+
+    // Same username rule as Edit Profile: 3–20 lowercase letters, numbers, dots, or underscores
+    private static final String USERNAME_PATTERN = "[a-z0-9._]{3,20}";
 
     // Views
     private ImageButton btnBack;
@@ -111,12 +112,11 @@ public class RegisterActivity extends AppCompatActivity {
     }
 
     /*
-     * REGISTER: checks every field, saves the account in the users table (in the background),
-     * then sends the new email back to the Login screen.
+     * REGISTER: checks every field, saves the new account, then sends its email back to the Login screen.
      */
     private void register() {
         String fullName = etFullName.getText().toString().trim();
-        String username = etUsername.getText().toString().trim().replaceFirst("^@", "");
+        String username = etUsername.getText().toString().trim().toLowerCase(Locale.ROOT);
         String birthday = etBirthday.getText().toString().trim();
         String email = etEmail.getText().toString().trim();
         String password = etPassword.getText().toString();
@@ -126,13 +126,15 @@ public class RegisterActivity extends AppCompatActivity {
             showError(etFullName, "Enter your full name");
             return;
         }
+        if (username.startsWith("@")) {
+            username = username.substring(1);   // "@mika_s" is saved as "mika_s"
+        }
         if (TextUtils.isEmpty(username)) {
-            showError(etUsername, "Choose a username");
+            showError(etUsername, "Enter a username");
             return;
         }
-        if (username.length() < MIN_USERNAME_LENGTH || username.length() > MAX_USERNAME_LENGTH
-                || !username.matches("[A-Za-z0-9_.]+")) {
-            showError(etUsername, "Use 3 to 30 letters, numbers, _ or .");
+        if (!username.matches(USERNAME_PATTERN)) {
+            showError(etUsername, "Use 3–20 lowercase letters, numbers, dots, or underscores");
             return;
         }
         if (TextUtils.isEmpty(birthday)) {
@@ -162,15 +164,18 @@ public class RegisterActivity extends AppCompatActivity {
             return;
         }
 
-        // Birthdays are saved as "yyyy-MM-dd" (see UsersTable)
-        String savedBirthday = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(selectedBirthday.getTime());
+        // The birthday is saved as "yyyy-MM-dd", e.g. "2005-03-14"
+        String birthdayToSave = new SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                .format(selectedBirthday.getTime());
+        String usernameToSave = username;
 
-        // Save the account in the background. Each email and username can only be used once.
+        // Save the account in the background, so the screen doesn't freeze
         btnRegister.setEnabled(false);
         UserRepository users = new UserRepository(this);
         AnimoMapDatabase.runInBackground(() -> {
             UserRepository.RegisterResult result =
-                    users.register(fullName, username, savedBirthday, email, password);
+                    users.register(fullName, usernameToSave, birthdayToSave, email, password);
+
             runOnUiThread(() -> {
                 btnRegister.setEnabled(true);
                 if (result == UserRepository.RegisterResult.EMAIL_TAKEN) {
@@ -178,10 +183,10 @@ public class RegisterActivity extends AppCompatActivity {
                     return;
                 }
                 if (result == UserRepository.RegisterResult.USERNAME_TAKEN) {
-                    showError(etUsername, "This username is taken");
+                    showError(etUsername, "That username is taken. Try another.");
                     return;
                 }
-                // Send the new email back to LoginActivity, which fills it in for the user
+                // Saved: send the new email back to LoginActivity, which fills it in for the user
                 Intent data = new Intent();
                 data.putExtra(LoginActivity.EXTRA_EMAIL, email);
                 setResult(RESULT_OK, data);

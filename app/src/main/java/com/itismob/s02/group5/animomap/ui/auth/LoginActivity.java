@@ -29,6 +29,8 @@ import com.itismob.s02.group5.animomap.data.Session;
 import com.itismob.s02.group5.animomap.data.UserAccount;
 import com.itismob.s02.group5.animomap.data.UserRepository;
 import com.itismob.s02.group5.animomap.ui.groups.GroupsDataSource;
+import com.itismob.s02.group5.animomap.ui.profile.ProfileRepository;
+import com.itismob.s02.group5.animomap.ui.profile.UserProfile;
 
 import java.util.Locale;
 
@@ -62,7 +64,7 @@ public class LoginActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Still logged in from last time: go straight to the app
+        // Already logged in (and never logged out): skip straight to the app
         if (Session.isLoggedIn(this)) {
             openMainApp();
             return;
@@ -108,8 +110,7 @@ public class LoginActivity extends AppCompatActivity {
     }
 
     /*
-     * LOG IN: checks the email and password against the users table, then opens the main app (Map tab).
-     * Demo accounts are listed in README.md (e.g. alex_santos@dlsu.edu.ph / student123).
+     * LOG IN: checks the email and password against the saved accounts, then opens the main app (Map tab).
      */
     private void logIn() {
         String email = etEmail.getText().toString().trim();
@@ -128,28 +129,38 @@ public class LoginActivity extends AppCompatActivity {
             return;
         }
 
-        // Check the email and password against the users table (in the background)
+        // Check the account in the background, so the screen doesn't freeze
         btnLogin.setEnabled(false);
         UserRepository users = new UserRepository(this);
+        ProfileRepository profiles = new ProfileRepository(this);
         AnimoMapDatabase.runInBackground(() -> {
             UserAccount account = users.checkLogin(email, password);
+            // Their profile too, so their photo shows right away in comments and groups
+            UserProfile profile = account == null ? null : profiles.loadProfile(account.getId());
+
             runOnUiThread(() -> {
                 btnLogin.setEnabled(true);
                 if (account == null) {
-                    showError(etPassword, "Wrong email or password");
+                    // Same message for a wrong email or a wrong password, so nobody can guess who has an account
+                    showError(etPassword, "Email or password is incorrect");
                     return;
                 }
-                // Remember who is logged in. Location sharing starts off for every new login.
+                // Remember who logged in (including their role and photo), then open the app
                 Session.logIn(this, account);
+                if (profile != null) {
+                    Session.updateProfile(this, profile.getFullName(), profile.getUsername(), profile.getPhotoUri());
+                }
+                // Location sharing starts off for every new login
                 GroupsDataSource.setMySharing(GroupsDataSource.AUDIENCE_OFF, "");
                 openMainApp();
             });
         });
     }
 
+    // ---------- Helpers ----------
+
     /*
-     * Opens the main app (Map tab) and removes Login from the back stack,
-     * so pressing Back in the app won't return here.
+     * Opens the main app. Removes Login from the back stack, so pressing Back in the app won't return here.
      */
     private void openMainApp() {
         Intent intent = new Intent(this, MainActivity.class);
@@ -157,8 +168,6 @@ public class LoginActivity extends AppCompatActivity {
         startActivity(intent);
         finish();
     }
-
-    // ---------- Helpers ----------
 
     /*
      * Shows a red error on the field and moves the cursor there.

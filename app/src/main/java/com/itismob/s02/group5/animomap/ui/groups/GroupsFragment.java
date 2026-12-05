@@ -23,6 +23,7 @@ import com.google.android.material.snackbar.Snackbar;
 import com.itismob.s02.group5.animomap.R;
 import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
 import com.itismob.s02.group5.animomap.data.Session;
+import com.itismob.s02.group5.animomap.ui.map.PlaceRepository;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -92,6 +93,19 @@ public class GroupsFragment extends Fragment {
     public void onResume() {
         super.onResume();
         refreshScreen();
+        loadPlaces();
+    }
+
+    /*
+     * Loads the campus places from the database in the background, then refreshes the screen
+     * so building names come from the same place records as the Map.
+     */
+    private void loadPlaces() {
+        PlaceRepository repository = new PlaceRepository(requireContext());
+        AnimoMapDatabase.runInBackground(() -> {
+            repository.loadPlaces();
+            runOnUi(this::refreshScreen);
+        });
     }
 
     // MainActivity hides/shows tabs instead of recreating them, so refresh when shown again
