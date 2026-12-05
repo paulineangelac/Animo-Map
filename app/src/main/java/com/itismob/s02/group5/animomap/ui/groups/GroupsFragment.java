@@ -1,6 +1,7 @@
 package com.itismob.s02.group5.animomap.ui.groups;
 
 import android.app.AlertDialog;
+import android.content.Context;
 import android.os.Bundle;
 import android.text.InputFilter;
 import android.view.LayoutInflater;
@@ -20,6 +21,9 @@ import androidx.fragment.app.Fragment;
 
 import com.google.android.material.snackbar.Snackbar;
 import com.itismob.s02.group5.animomap.R;
+import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.Session;
+import com.itismob.s02.group5.animomap.ui.map.PlaceRepository;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -44,6 +48,9 @@ public class GroupsFragment extends Fragment {
     private TextView sharingStatusTitle;
     private TextView sharingStatusSubtitle;
     private TextView sharingStatusBadge;
+
+    // The student's groups from the last load (used by the dialogs without reading the database again)
+    private List<GroupItem> myGroups = new ArrayList<>();
 
     public GroupsFragment() {
         // empty public constructor
@@ -86,6 +93,19 @@ public class GroupsFragment extends Fragment {
     public void onResume() {
         super.onResume();
         refreshScreen();
+        loadPlaces();
+    }
+
+    /*
+     * Loads the campus places from the database in the background, then refreshes the screen
+     * so building names come from the same place records as the Map.
+     */
+    private void loadPlaces() {
+        PlaceRepository repository = new PlaceRepository(requireContext());
+        AnimoMapDatabase.runInBackground(() -> {
+            repository.loadPlaces();
+            runOnUi(this::refreshScreen);
+        });
     }
 
     // MainActivity hides/shows tabs instead of recreating them, so refresh when shown again
@@ -101,10 +121,22 @@ public class GroupsFragment extends Fragment {
         if (getView() == null) {
             return;
         }
-        List<GroupItem> myGroups = GroupsDataSource.getMyGroups(requireContext());
-        updateLocationSharingUI(myGroups);
-        updateFeaturedGroup(myGroups);
-        renderGroupsList(myGroups);
+        // Load the student's groups from the database in the background, then show them
+        Context appContext = requireContext().getApplicationContext();
+        long userId = Session.getCurrentUserId(appContext);
+        AnimoMapDatabase.runInBackground(() -> {
+            List<GroupItem> groups = GroupsDataSource.getMyGroups(appContext);
+            runOnUi(() -> {
+                // Skip if the screen closed or a different account logged in meanwhile
+                if (Session.getCurrentUserId(appContext) != userId) {
+                    return;
+                }
+                myGroups = groups;
+                updateLocationSharingUI(groups);
+                updateFeaturedGroup(groups);
+                renderGroupsList(groups);
+            });
+        });
     }
 
     /*
@@ -203,7 +235,6 @@ public class GroupsFragment extends Fragment {
             String description = descriptionInput.getText().toString().trim();
 
             // Check the name first, then the description, and show the first problem found
-            List<GroupItem> myGroups = GroupsDataSource.getMyGroups(requireContext());
             int nameError = GroupsDataSource.validateGroupName(name, myGroups);
             if (nameError != 0) {
                 showError(errorView, getString(nameError));
@@ -217,17 +248,25 @@ public class GroupsFragment extends Fragment {
                 return;
             }
 
-            // Saves the group in SQLite with a new unique invite code; null means no one is logged in
-            GroupItem newGroup = GroupsDataSource.createGroup(requireContext(), name, description);
-            if (newGroup == null) {
-                showError(errorView, getString(R.string.groups_error_login_required));
-                return;
-            }
-            dialog.dismiss();
-            refreshScreen();
-            showMessage(getString(R.string.groups_created_success, newGroup.getName()));
-            // Open the new group so the student sees its invite code right away
-            openGroup(newGroup);
+            // Saves the group with a new unique invite code (in the background).
+            // null means no one is logged in or the database rejected it.
+            Context appContext = requireContext().getApplicationContext();
+            submitBtn.setEnabled(false);
+            AnimoMapDatabase.runInBackground(() -> {
+                GroupItem newGroup = GroupsDataSource.createGroup(appContext, name, description);
+                runOnUi(() -> {
+                    submitBtn.setEnabled(true);
+                    if (newGroup == null) {
+                        showError(errorView, getString(R.string.groups_error_create_failed));
+                        return;
+                    }
+                    dialog.dismiss();
+                    refreshScreen();
+                    showMessage(getString(R.string.groups_created_success, newGroup.getName()));
+                    // Open the new group so the student sees its invite code right away
+                    openGroup(newGroup);
+                });
+            });
         });
 
         dialog.show();
@@ -263,29 +302,33 @@ public class GroupsFragment extends Fragment {
                 return;
             }
 
-            // checks if it is the group's specific code
-            GroupItem group = GroupsDataSource.findByCode(requireContext(), code);
-            if (group == null) {
-                showError(errorView, getString(R.string.groups_error_code_not_found));
-                return;
-            }
-
-            // checks if student's already in (I'm in, 1.3s)
-            if (group.hasMe()) {
-                showError(errorView, getString(R.string.groups_error_already_member, group.getName()));
-                return;
-            }
-
-            // Joining never turns on location sharing by itself.
-            // joinGroup is false if the membership already exists, so it's never saved twice.
-            if (!GroupsDataSource.joinGroup(requireContext(), group.getId())) {
-                showError(errorView, getString(R.string.groups_error_already_member, group.getName()));
-                return;
-            }
-            dialog.dismiss();
-            refreshScreen();
-            showMessage(getString(R.string.groups_joined_success, group.getName()));
-            openGroup(group);
+            // The rest needs the database, so it runs in the background
+            Context appContext = requireContext().getApplicationContext();
+            submitBtn.setEnabled(false);
+            AnimoMapDatabase.runInBackground(() -> {
+                // checks if it is the group's specific code
+                GroupItem group = GroupsDataSource.findByCode(appContext, code);
+                // checks if student's already in, then joins.
+                // joinGroup is false if the membership already exists, so it's never saved twice.
+                boolean joined = group != null && !group.hasMe()
+                        && GroupsDataSource.joinGroup(appContext, group.getId());
+                runOnUi(() -> {
+                    submitBtn.setEnabled(true);
+                    if (group == null) {
+                        showError(errorView, getString(R.string.groups_error_code_not_found));
+                        return;
+                    }
+                    if (!joined) {
+                        showError(errorView, getString(R.string.groups_error_already_member, group.getName()));
+                        return;
+                    }
+                    // Joining never turns on location sharing by itself
+                    dialog.dismiss();
+                    refreshScreen();
+                    showMessage(getString(R.string.groups_joined_success, group.getName()));
+                    openGroup(group);
+                });
+            });
         });
 
         dialog.show();
@@ -312,7 +355,7 @@ public class GroupsFragment extends Fragment {
         String currentAudience = GroupsDataSource.getMyAudience();
         int checkedId = GroupsDataSource.AUDIENCE_ALL.equals(currentAudience) ? R.id.radio_all : R.id.radio_off;
         RadioButton allButton = dialogView.findViewById(R.id.radio_all);
-        for (GroupItem group : GroupsDataSource.getMyGroups(requireContext())) {
+        for (GroupItem group : myGroups) {
             RadioButton button = new RadioButton(requireContext());
             button.setId(View.generateViewId());
             button.setTag(String.valueOf(group.getId()));
@@ -442,6 +485,18 @@ public class GroupsFragment extends Fragment {
             dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
         }
         return dialog;
+    }
+
+    // Runs on the main thread, only while this screen is still showing
+    private void runOnUi(Runnable action) {
+        if (getActivity() == null) {
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            if (getView() != null && isAdded()) {
+                action.run();
+            }
+        });
     }
 
     // Shows an error inside a dialog, where a Snackbar behind the dialog would be hard to see

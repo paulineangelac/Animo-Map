@@ -20,7 +20,7 @@ import java.util.List;
 
 /**
  * Shows a group's members in Group Details: profile picture, name, and username from the
- * users table, and the campus building they share with this group (demo data).
+ * users and profiles tables, and the campus building they share with this group (demo data).
  * Tapping another member opens their public profile.
  */
 public class GroupMemberAdapter extends RecyclerView.Adapter<GroupMemberAdapter.MemberViewHolder> {
@@ -48,7 +48,11 @@ public class GroupMemberAdapter extends RecyclerView.Adapter<GroupMemberAdapter.
 
         // Name, username, and photo come from the member's row in the users table
         String name = member.getName();
-        holder.tvName.setText(member.isMe() ? context.getString(R.string.group_member_you, name) : name);
+        String shownName = member.isMe() ? context.getString(R.string.group_member_you, name) : name;
+        if (member.isOwner()) {
+            shownName = context.getString(R.string.group_member_owner, shownName);
+        }
+        holder.tvName.setText(shownName);
         holder.tvUsername.setText(context.getString(R.string.profile_username_format, member.getUsername()));
 
         if (TextUtils.isEmpty(member.getPhotoUri())) {
@@ -65,9 +69,9 @@ public class GroupMemberAdapter extends RecyclerView.Adapter<GroupMemberAdapter.
             holder.itemView.setOnClickListener(null);
             holder.itemView.setClickable(false);
         } else {
-            // other members: tapping opens their public profile
+            // other members: tapping opens their public profile, found by their user ID
             holder.ivChevron.setVisibility(View.VISIBLE);
-            holder.itemView.setOnClickListener(v -> OtherProfileActivity.open(context, name));
+            holder.itemView.setOnClickListener(v -> OtherProfileActivity.open(context, member.getUserId()));
         }
 
         bindPresence(holder, context, GroupsDataSource.getPresence(group, member));

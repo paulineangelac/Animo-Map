@@ -3,11 +3,14 @@ package com.itismob.s02.group5.animomap.ui.groups;
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
+import android.database.sqlite.SQLiteConstraintException;
 import android.database.sqlite.SQLiteDatabase;
 
 import com.itismob.s02.group5.animomap.R;
 import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
-import com.itismob.s02.group5.animomap.data.UserAccounts;
+import com.itismob.s02.group5.animomap.data.GroupMembersTable;
+import com.itismob.s02.group5.animomap.data.GroupsTable;
+import com.itismob.s02.group5.animomap.data.Session;
 import com.itismob.s02.group5.animomap.ui.map.CampusMapData;
 import com.itismob.s02.group5.animomap.ui.map.MapPlace;
 import com.itismob.s02.group5.animomap.ui.map.PlaceRepository;
@@ -21,22 +24,25 @@ import java.util.Random;
 import java.util.function.Predicate;
 
 /**
- * Groups, memberships, and invite codes, saved in SQLite (see AnimoMapDatabase).
+ * Groups, memberships, and invite codes, saved in the shared database
+ * (campus_groups = GroupsTable, group_members = GroupMembersTable).
  *
- * - Every group remembers the account that created it.
+ * - Every group remembers the account that created it (creator_id). The creator is its OWNER member.
  * - Memberships are saved per account, so they stay after closing the app or switching accounts.
  * - Only members can load a group's details and member list.
+ * - Member names, usernames, and photos come from the users and profiles tables.
+ *
+ * Call the database methods inside AnimoMapDatabase.runInBackground(...), never on the main thread.
  *
  * Campus presence (who is sharing which building) is NOT saved: it's demo data kept in memory.
  * The sample students always "share" a building, and the logged-in student's own sharing
  * resets on log out or when the app closes.
  *
- * Sample invite codes (a new account starts with no groups):
- *   CCS4FR, BTW8CL, STD3SQ, THS2BD, GREEN5
+ * Demo invite codes are in README.md (log in as Alex and join THS2BD or GREEN5).
  */
 public final class GroupsDataSource {
 
-    // Rules for names and invite codes
+    // Rules for names and invite codes (the same limits as GroupsTable's CHECK rules)
     public static final int NAME_MIN_LENGTH = 3;
     public static final int NAME_MAX_LENGTH = 40;
     public static final int DESCRIPTION_MAX_LENGTH = 120;
@@ -53,22 +59,25 @@ public final class GroupsDataSource {
 
     // Group details, the creator's name, and how many members it has
     private static final String SELECT_GROUP =
-            "SELECT g.id, g.name, g.description, g.invite_code, g.created_by, u.full_name, g.created_at, "
-                    + "(SELECT COUNT(*) FROM group_members c WHERE c.group_id = g.id) AS member_count "
+            "SELECT g._id, g.name, g.description, g.invite_code, g.creator_id, u.full_name, g.created_at, "
+                    + "(SELECT COUNT(*) FROM group_members c WHERE c.group_id = g._id) AS member_count "
                     + "FROM campus_groups g "
-                    + "LEFT JOIN users u ON u.id = g.created_by ";
+                    + "LEFT JOIN users u ON u._id = g.creator_id ";
 
     // My Groups: only groups the user is a member of, most recently joined first
     static final String SQL_MY_GROUPS = SELECT_GROUP
-            + "JOIN group_members m ON m.group_id = g.id AND m.user_id = ? "
+            + "JOIN group_members m ON m.group_id = g._id AND m.user_id = ? "
             + "ORDER BY m.joined_at DESC";
 
-    static final String SQL_GROUP_BY_ID = SELECT_GROUP + "WHERE g.id = ?";
+    static final String SQL_GROUP_BY_ID = SELECT_GROUP + "WHERE g._id = ?";
     static final String SQL_GROUP_BY_CODE = SELECT_GROUP + "WHERE g.invite_code = ?";
 
+    // Members in the order they joined (the owner first), with their name, username, photo, and role
     static final String SQL_MEMBERS =
-            "SELECT u.id, u.full_name, u.username, u.photo_uri "
-                    + "FROM group_members m JOIN users u ON u.id = m.user_id "
+            "SELECT u._id, u.full_name, u.username, IFNULL(p.photo_uri, ''), m.role "
+                    + "FROM group_members m "
+                    + "JOIN users u ON u._id = m.user_id "
+                    + "LEFT JOIN profiles p ON p.user_id = u._id "
                     + "WHERE m.group_id = ? ORDER BY m.joined_at ASC";
 
     static final String SQL_IS_MEMBER = "SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?";
@@ -89,14 +98,14 @@ public final class GroupsDataSource {
     }
 
     // =====================================================================
-    // Reading groups
+    // Reading groups (call in the background)
     // =====================================================================
 
     /** The logged-in student's groups (with members), most recently created or joined first. */
     public static List<GroupItem> getMyGroups(Context context) {
         List<GroupItem> groups = new ArrayList<>();
-        long me = UserAccounts.getCurrentUserId(context);
-        if (me == UserAccounts.NO_USER) {
+        long me = Session.getCurrentUserId(context);
+        if (me == Session.NO_USER) {
             return groups;
         }
         SQLiteDatabase db = db(context);
@@ -113,9 +122,9 @@ public final class GroupsDataSource {
      * Returns null for non-members (or if the group doesn't exist), so details stay private.
      */
     public static GroupItem findGroupForMember(Context context, long groupId) {
-        long me = UserAccounts.getCurrentUserId(context);
+        long me = Session.getCurrentUserId(context);
         SQLiteDatabase db = db(context);
-        if (me == UserAccounts.NO_USER || !isMember(db, groupId, me)) {
+        if (me == Session.NO_USER || !isMember(db, groupId, me)) {
             return null;
         }
         try (Cursor cursor = db.rawQuery(SQL_GROUP_BY_ID, args(groupId))) {
@@ -131,31 +140,31 @@ public final class GroupsDataSource {
      * Its member list is left empty, since the student isn't a member yet.
      */
     public static GroupItem findByCode(Context context, String code) {
-        long me = UserAccounts.getCurrentUserId(context);
+        long me = Session.getCurrentUserId(context);
         SQLiteDatabase db = db(context);
         try (Cursor cursor = db.rawQuery(SQL_GROUP_BY_CODE, new String[]{normalizeCode(code)})) {
             if (!cursor.moveToFirst()) {
                 return null;
             }
-            boolean iAmMember = me != UserAccounts.NO_USER && isMember(db, cursor.getLong(0), me);
+            boolean iAmMember = me != Session.NO_USER && isMember(db, cursor.getLong(0), me);
             return readGroup(cursor, iAmMember, new ArrayList<>());
         }
     }
 
     // =====================================================================
-    // Creating and joining
+    // Creating and joining (call in the background)
     // =====================================================================
 
     /*
      * CREATE: saves a new invite-only group made by the logged-in student, with a new unique
-     * invite code, and adds them as its first member. Both happen together or not at all.
+     * invite code, and adds them as its OWNER. Both happen together in one transaction, or not at all.
      * Returns the new group, or null if no one is logged in or the name/description isn't valid.
      */
     public static GroupItem createGroup(Context context, String name, String description) {
-        long me = UserAccounts.getCurrentUserId(context);
+        long me = Session.getCurrentUserId(context);
         String cleanName = name == null ? "" : name.trim();
         String cleanDescription = description == null ? "" : description.trim();
-        if (me == UserAccounts.NO_USER
+        if (me == Session.NO_USER
                 || validateGroupName(cleanName, getMyGroups(context)) != 0
                 || validateDescription(cleanDescription) != 0) {
             return null;
@@ -167,28 +176,30 @@ public final class GroupsDataSource {
         db.beginTransaction();
         try {
             ContentValues group = new ContentValues();
-            group.put(AnimoMapDatabase.GROUP_NAME, cleanName);
-            group.put(AnimoMapDatabase.GROUP_DESCRIPTION, cleanDescription);
-            group.put(AnimoMapDatabase.GROUP_INVITE_CODE, generateInviteCode(RANDOM, code -> codeExists(db, code)));
-            group.put(AnimoMapDatabase.GROUP_CREATED_BY, me);
-            group.put(AnimoMapDatabase.GROUP_CREATED_AT, now);
-            groupId = db.insertOrThrow(AnimoMapDatabase.TABLE_GROUPS, null, group);
+            group.put(GroupsTable.COLUMN_NAME, cleanName);
+            group.put(GroupsTable.COLUMN_DESCRIPTION, cleanDescription);
+            group.put(GroupsTable.COLUMN_INVITE_CODE, generateInviteCode(RANDOM, code -> codeExists(db, code)));
+            group.put(GroupsTable.COLUMN_CREATOR_ID, me);
+            group.put(GroupsTable.COLUMN_CREATED_AT, now);
+            groupId = db.insertOrThrow(GroupsTable.TABLE_NAME, null, group);
 
-            addMembership(db, groupId, me, now);
+            addMembership(db, groupId, me, GroupMembersTable.ROLE_OWNER, now);
             db.setTransactionSuccessful();
+        } catch (SQLiteConstraintException e) {
+            return null;   // the database's CHECK or UNIQUE rules blocked it
         } finally {
-            db.endTransaction();
+            db.endTransaction();   // without setTransactionSuccessful(), nothing above is saved
         }
         return findGroupForMember(context, groupId);
     }
 
     /*
-     * JOIN: adds the logged-in student to the group.
+     * JOIN: adds the logged-in student to the group as a MEMBER.
      * Returns true if they joined now, false if they were already a member (nothing is added twice).
      */
     public static boolean joinGroup(Context context, long groupId) {
-        long me = UserAccounts.getCurrentUserId(context);
-        if (me == UserAccounts.NO_USER) {
+        long me = Session.getCurrentUserId(context);
+        if (me == Session.NO_USER) {
             return false;
         }
         SQLiteDatabase db = db(context);
@@ -196,11 +207,11 @@ public final class GroupsDataSource {
             return false;
         }
         // The (group_id, user_id) primary key + CONFLICT_IGNORE is a second safety net against duplicates
-        return addMembership(db, groupId, me, System.currentTimeMillis()) != -1;
+        return addMembership(db, groupId, me, GroupMembersTable.ROLE_MEMBER, System.currentTimeMillis()) != -1;
     }
 
     // =====================================================================
-    // Validation
+    // Validation (no database, safe on the main thread)
     // =====================================================================
 
     /*
@@ -394,11 +405,11 @@ public final class GroupsDataSource {
     // Reads one row of SELECT_GROUP
     private static GroupItem readGroup(Cursor cursor, boolean iAmMember, List<GroupMember> members) {
         return new GroupItem(
-                cursor.getLong(0),            // id
+                cursor.getLong(0),            // _id
                 cursor.getString(1),          // name
                 cursor.getString(2),          // description
                 cursor.getString(3),          // invite_code
-                cursor.getLong(4),            // created_by
+                cursor.getLong(4),            // creator_id
                 cursor.getString(5),          // creator's full_name
                 cursor.getLong(6),            // created_at
                 cursor.getInt(7),             // member_count
@@ -412,7 +423,8 @@ public final class GroupsDataSource {
             while (cursor.moveToNext()) {
                 long userId = cursor.getLong(0);
                 members.add(new GroupMember(userId, cursor.getString(1), cursor.getString(2),
-                        cursor.getString(3), userId == me));
+                        cursor.getString(3), GroupMembersTable.ROLE_OWNER.equals(cursor.getString(4)),
+                        userId == me));
             }
         }
         return members;
@@ -431,12 +443,13 @@ public final class GroupsDataSource {
     }
 
     // Returns the new row id, or -1 if this user was already a member
-    private static long addMembership(SQLiteDatabase db, long groupId, long userId, long joinedAt) {
+    private static long addMembership(SQLiteDatabase db, long groupId, long userId, String role, long joinedAt) {
         ContentValues member = new ContentValues();
-        member.put(AnimoMapDatabase.MEMBER_GROUP_ID, groupId);
-        member.put(AnimoMapDatabase.MEMBER_USER_ID, userId);
-        member.put(AnimoMapDatabase.MEMBER_JOINED_AT, joinedAt);
-        return db.insertWithOnConflict(AnimoMapDatabase.TABLE_MEMBERS, null, member,
+        member.put(GroupMembersTable.COLUMN_GROUP_ID, groupId);
+        member.put(GroupMembersTable.COLUMN_USER_ID, userId);
+        member.put(GroupMembersTable.COLUMN_ROLE, role);
+        member.put(GroupMembersTable.COLUMN_JOINED_AT, joinedAt);
+        return db.insertWithOnConflict(GroupMembersTable.TABLE_NAME, null, member,
                 SQLiteDatabase.CONFLICT_IGNORE);
     }
 

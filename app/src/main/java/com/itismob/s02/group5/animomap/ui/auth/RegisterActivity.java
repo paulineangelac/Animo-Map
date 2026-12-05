@@ -21,7 +21,8 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.itismob.s02.group5.animomap.R;
-import com.itismob.s02.group5.animomap.data.UserAccounts;
+import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.UserRepository;
 
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
@@ -31,9 +32,12 @@ public class RegisterActivity extends AppCompatActivity {
 
     private static final int MIN_PASSWORD_LENGTH = 8;
 
+    // Same username rule as Edit Profile: 3–20 lowercase letters, numbers, dots, or underscores
+    private static final String USERNAME_PATTERN = "[a-z0-9._]{3,20}";
+
     // Views
     private ImageButton btnBack;
-    private EditText etFullName, etBirthday, etEmail, etPassword, etConfirmPassword;
+    private EditText etFullName, etUsername, etBirthday, etEmail, etPassword, etConfirmPassword;
     private Button btnRegister;
     private TextView tvGoToLogin;
 
@@ -64,6 +68,7 @@ public class RegisterActivity extends AppCompatActivity {
         // Instantiate views
         btnBack = findViewById(R.id.btnBack);
         etFullName = findViewById(R.id.etFullName);
+        etUsername = findViewById(R.id.etUsername);
         etBirthday = findViewById(R.id.etBirthday);
         etEmail = findViewById(R.id.etEmail);
         etPassword = findViewById(R.id.etPassword);
@@ -107,11 +112,11 @@ public class RegisterActivity extends AppCompatActivity {
     }
 
     /*
-     * REGISTER: checks every field, saves the account in SQLite, then sends the new email
-     * back to the Login screen.
+     * REGISTER: checks every field, saves the new account, then sends its email back to the Login screen.
      */
     private void register() {
         String fullName = etFullName.getText().toString().trim();
+        String username = etUsername.getText().toString().trim().toLowerCase(Locale.ROOT);
         String birthday = etBirthday.getText().toString().trim();
         String email = etEmail.getText().toString().trim();
         String password = etPassword.getText().toString();
@@ -119,6 +124,17 @@ public class RegisterActivity extends AppCompatActivity {
 
         if (TextUtils.isEmpty(fullName)) {
             showError(etFullName, "Enter your full name");
+            return;
+        }
+        if (username.startsWith("@")) {
+            username = username.substring(1);   // "@mika_s" is saved as "mika_s"
+        }
+        if (TextUtils.isEmpty(username)) {
+            showError(etUsername, "Enter a username");
+            return;
+        }
+        if (!username.matches(USERNAME_PATTERN)) {
+            showError(etUsername, "Use 3–20 lowercase letters, numbers, dots, or underscores");
             return;
         }
         if (TextUtils.isEmpty(birthday)) {
@@ -148,17 +164,35 @@ public class RegisterActivity extends AppCompatActivity {
             return;
         }
 
-        // Save the account (name + email). Each email can only have one account.
-        if (!UserAccounts.register(this, fullName, email)) {
-            showError(etEmail, "An account with this email already exists");
-            return;
-        }
+        // The birthday is saved as "yyyy-MM-dd", e.g. "2005-03-14"
+        String birthdayToSave = new SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                .format(selectedBirthday.getTime());
+        String usernameToSave = username;
 
-        // Send the new email back to LoginActivity, which fills it in for the user
-        Intent result = new Intent();
-        result.putExtra(LoginActivity.EXTRA_EMAIL, email);
-        setResult(RESULT_OK, result);
-        finish();
+        // Save the account in the background, so the screen doesn't freeze
+        btnRegister.setEnabled(false);
+        UserRepository users = new UserRepository(this);
+        AnimoMapDatabase.runInBackground(() -> {
+            UserRepository.RegisterResult result =
+                    users.register(fullName, usernameToSave, birthdayToSave, email, password);
+
+            runOnUiThread(() -> {
+                btnRegister.setEnabled(true);
+                if (result == UserRepository.RegisterResult.EMAIL_TAKEN) {
+                    showError(etEmail, "An account with this email already exists");
+                    return;
+                }
+                if (result == UserRepository.RegisterResult.USERNAME_TAKEN) {
+                    showError(etUsername, "That username is taken. Try another.");
+                    return;
+                }
+                // Saved: send the new email back to LoginActivity, which fills it in for the user
+                Intent data = new Intent();
+                data.putExtra(LoginActivity.EXTRA_EMAIL, email);
+                setResult(RESULT_OK, data);
+                finish();
+            });
+        });
     }
 
     // ---------- Helpers ----------

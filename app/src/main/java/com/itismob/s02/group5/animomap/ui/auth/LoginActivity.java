@@ -24,9 +24,13 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.itismob.s02.group5.animomap.MainActivity;
 import com.itismob.s02.group5.animomap.R;
-import com.itismob.s02.group5.animomap.data.UserAccounts;
+import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.Session;
+import com.itismob.s02.group5.animomap.data.UserAccount;
+import com.itismob.s02.group5.animomap.data.UserRepository;
 import com.itismob.s02.group5.animomap.ui.groups.GroupsDataSource;
-import com.itismob.s02.group5.animomap.ui.moderation.UserRole;
+import com.itismob.s02.group5.animomap.ui.profile.ProfileRepository;
+import com.itismob.s02.group5.animomap.ui.profile.UserProfile;
 
 import java.util.Locale;
 
@@ -59,6 +63,13 @@ public class LoginActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        // Already logged in (and never logged out): skip straight to the app
+        if (Session.isLoggedIn(this)) {
+            openMainApp();
+            return;
+        }
+
         // Light status bar icons, since Animo Map always uses a dark background
         EdgeToEdge.enable(this,
                 SystemBarStyle.dark(Color.TRANSPARENT),
@@ -99,9 +110,7 @@ public class LoginActivity extends AppCompatActivity {
     }
 
     /*
-     * LOG IN: checks the email and password, then opens the main app (Map tab).
-     * Prototype: passwords aren't checked yet. Any valid DLSU email logs in, and an email
-     * without an account gets one in the SQLite users table (see UserAccounts).
+     * LOG IN: checks the email and password against the saved accounts, then opens the main app (Map tab).
      */
     private void logIn() {
         String email = etEmail.getText().toString().trim();
@@ -120,22 +129,45 @@ public class LoginActivity extends AppCompatActivity {
             return;
         }
 
-        // Remember if this is the moderator account, so Profile can show the moderator tools
-        UserRole.saveLogin(this, email);
+        // Check the account in the background, so the screen doesn't freeze
+        btnLogin.setEnabled(false);
+        UserRepository users = new UserRepository(this);
+        ProfileRepository profiles = new ProfileRepository(this);
+        AnimoMapDatabase.runInBackground(() -> {
+            UserAccount account = users.checkLogin(email, password);
+            // Their profile too, so their photo shows right away in comments and groups
+            UserProfile profile = account == null ? null : profiles.loadProfile(account.getId());
 
-        // Remember which account is logged in, so Groups shows this account's groups
-        UserAccounts.logIn(this, email);
-        // Location sharing belongs to one login session, so a new login starts with it off
-        GroupsDataSource.setMySharing(GroupsDataSource.AUDIENCE_OFF, "");
+            runOnUiThread(() -> {
+                btnLogin.setEnabled(true);
+                if (account == null) {
+                    // Same message for a wrong email or a wrong password, so nobody can guess who has an account
+                    showError(etPassword, "Email or password is incorrect");
+                    return;
+                }
+                // Remember who logged in (including their role and photo), then open the app
+                Session.logIn(this, account);
+                if (profile != null) {
+                    Session.updateProfile(this, profile.getFullName(), profile.getUsername(), profile.getPhotoUri());
+                }
+                // Location sharing starts off for every new login
+                GroupsDataSource.setMySharing(GroupsDataSource.AUDIENCE_OFF, "");
+                openMainApp();
+            });
+        });
+    }
 
+    // ---------- Helpers ----------
+
+    /*
+     * Opens the main app. Removes Login from the back stack, so pressing Back in the app won't return here.
+     */
+    private void openMainApp() {
         Intent intent = new Intent(this, MainActivity.class);
-        // Removes Login from the back stack, so pressing Back in the app won't return here
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         startActivity(intent);
         finish();
     }
-
-    // ---------- Helpers ----------
 
     /*
      * Shows a red error on the field and moves the cursor there.

@@ -1,92 +1,41 @@
 package com.itismob.s02.group5.animomap.ui.profile;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.text.TextUtils;
 
-import com.itismob.s02.group5.animomap.R;
-import com.itismob.s02.group5.animomap.data.UserAccount;
-import com.itismob.s02.group5.animomap.data.UserAccounts;
+import com.itismob.s02.group5.animomap.data.Session;
 
 /**
- * The logged-in student's profile details, saved on the phone with SharedPreferences.
- * Each account has its own saved profile, so switching accounts shows the right one.
- * A new account starts with the name and username from its row in the users table, and
- * saving copies the name, username, and photo back there so group members see them.
+ * A student's own profile: name and username (users table) plus bio, school, and photo (profiles table).
+ * ProfileRepository loads and saves the full profile in the background.
+ * UserProfile.load(context) gives a quick copy of the logged-in student from the Session,
+ * for screens that only need their ID, name, username, or photo right away.
  */
 public class UserProfile {
 
-    // Name of the SharedPreferences file (one per account) and the key for each detail
-    private static final String PREFS_NAME = "user_profile";
-    private static final String KEY_FULL_NAME = "full_name";
-    private static final String KEY_USERNAME = "username";
-    private static final String KEY_BIO = "bio";
-    private static final String KEY_COLLEGE = "college";
-    private static final String KEY_MAJOR = "major";
-    private static final String KEY_ID_NUMBER = "id_number";
-    private static final String KEY_PHOTO_URI = "photo_uri";
+    private final long userId;
+    private String fullName = "";
+    private String username = "";   // saved without the "@"
+    private String bio = "";
+    private String college = "";    // "" when no college is chosen
+    private String major = "";      // saved in the profiles table's "program" column
+    private String idNumber = "";   // private: only the owner sees it
+    private String photoUri = "";   // file URI of the saved photo, or "" for no photo
 
-    // Sample username used until the student picks their own
-    private static final String SAMPLE_USERNAME = "alexsantos";
-
-    private String fullName;
-    private String username;   // saved without the "@"
-    private String bio;
-    private String college;    // "" when no college is chosen
-    private String major;
-    private String idNumber;
-    private String photoUri;   // file URI of the saved photo, or "" for no photo
+    public UserProfile(long userId) {
+        this.userId = userId;
+    }
 
     /*
-     * LOAD: reads the saved profile. If nothing was saved yet, uses the sample student.
+     * QUICK COPY: the logged-in student's ID, name, username, and photo from the Session (no database read).
+     * The user ID is Session.NO_USER when nobody is logged in.
      */
     public static UserProfile load(Context context) {
-        SharedPreferences prefs = context.getSharedPreferences(prefsName(context), Context.MODE_PRIVATE);
-
-        // Starting values: the account's name and username, or the sample student if no one is logged in
-        UserAccount account = UserAccounts.getCurrentUser(context);
-        String defaultName = account != null ? account.getFullName() : context.getString(R.string.profile_sample_name);
-        String defaultUsername = account != null ? account.getUsername() : SAMPLE_USERNAME;
-        String defaultBio = account != null ? "" : context.getString(R.string.profile_sample_bio);
-        String defaultPhoto = account != null ? account.getPhotoUri() : "";
-
-        UserProfile profile = new UserProfile();
-        profile.fullName = prefs.getString(KEY_FULL_NAME, defaultName);
-        profile.username = prefs.getString(KEY_USERNAME, defaultUsername);
-        profile.bio = prefs.getString(KEY_BIO, defaultBio);
-        profile.college = prefs.getString(KEY_COLLEGE, "");
-        profile.major = prefs.getString(KEY_MAJOR, "");
-        profile.idNumber = prefs.getString(KEY_ID_NUMBER, "");
-        profile.photoUri = prefs.getString(KEY_PHOTO_URI, defaultPhoto);
+        UserProfile profile = new UserProfile(Session.getCurrentUserId(context));
+        profile.fullName = Session.getFullName(context);
+        profile.username = Session.getUsername(context);
+        profile.photoUri = Session.getPhotoUri(context);
         return profile;
-    }
-
-    /*
-     * SAVE: writes every detail to SharedPreferences, so it's still there after the app closes.
-     */
-    public void save(Context context) {
-        context.getSharedPreferences(prefsName(context), Context.MODE_PRIVATE)
-                .edit()
-                .putString(KEY_FULL_NAME, fullName)
-                .putString(KEY_USERNAME, username)
-                .putString(KEY_BIO, bio)
-                .putString(KEY_COLLEGE, college)
-                .putString(KEY_MAJOR, major)
-                .putString(KEY_ID_NUMBER, idNumber)
-                .putString(KEY_PHOTO_URI, photoUri)
-                .apply();
-
-        // Group members see the logged-in account's name, username, and photo from the users table
-        long userId = UserAccounts.getCurrentUserId(context);
-        if (userId != UserAccounts.NO_USER) {
-            UserAccounts.updateProfile(context, userId, fullName, username, photoUri);
-        }
-    }
-
-    // "user_profile_3" for user id 3, or "user_profile" when no one is logged in
-    private static String prefsName(Context context) {
-        long userId = UserAccounts.getCurrentUserId(context);
-        return userId == UserAccounts.NO_USER ? PREFS_NAME : PREFS_NAME + "_" + userId;
     }
 
     // ---------- Helpers for the Profile screen ----------
@@ -125,12 +74,16 @@ public class UserProfile {
 
     // ---------- Getters and setters ----------
 
+    public long getUserId() {
+        return userId;
+    }
+
     public String getFullName() {
         return fullName;
     }
 
     public void setFullName(String fullName) {
-        this.fullName = fullName;
+        this.fullName = fullName == null ? "" : fullName;
     }
 
     public String getUsername() {
@@ -138,7 +91,7 @@ public class UserProfile {
     }
 
     public void setUsername(String username) {
-        this.username = username;
+        this.username = username == null ? "" : username;
     }
 
     public String getBio() {
@@ -146,7 +99,7 @@ public class UserProfile {
     }
 
     public void setBio(String bio) {
-        this.bio = bio;
+        this.bio = bio == null ? "" : bio;
     }
 
     public String getCollege() {
@@ -154,7 +107,7 @@ public class UserProfile {
     }
 
     public void setCollege(String college) {
-        this.college = college;
+        this.college = college == null ? "" : college;
     }
 
     public String getMajor() {
@@ -162,7 +115,7 @@ public class UserProfile {
     }
 
     public void setMajor(String major) {
-        this.major = major;
+        this.major = major == null ? "" : major;
     }
 
     public String getIdNumber() {
@@ -170,7 +123,7 @@ public class UserProfile {
     }
 
     public void setIdNumber(String idNumber) {
-        this.idNumber = idNumber;
+        this.idNumber = idNumber == null ? "" : idNumber;
     }
 
     public String getPhotoUri() {
@@ -178,6 +131,6 @@ public class UserProfile {
     }
 
     public void setPhotoUri(String photoUri) {
-        this.photoUri = photoUri;
+        this.photoUri = photoUri == null ? "" : photoUri;
     }
 }
