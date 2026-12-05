@@ -883,7 +883,6 @@ public class MapFragment extends Fragment {
     private void updateSearchResults(String query) {
         if (query.isEmpty()) {
             showSearchSections();
-            showRecentlyAdded(true);
             return;
         }
         List<MapPlace> matches = new ArrayList<>();
@@ -905,7 +904,7 @@ public class MapFragment extends Fragment {
      * Shown only while the search box is empty, and it follows the selected filter chip.
      * Tapping one opens it on the map with its marker and details, like a search result.
      */
-    private void showRecentlyAdded(boolean show) {
+    private boolean showRecentlyAdded(boolean show) {
         recentlyAddedGroup.removeAllViews();
         if (show) {
             for (MapPlace place : PlaceRepository.getRecentlyAdded()) {
@@ -919,7 +918,9 @@ public class MapFragment extends Fragment {
                 recentlyAddedGroup.addView(chip);
             }
         }
-        recentlyAddedSection.setVisibility(recentlyAddedGroup.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+        boolean hasChips = recentlyAddedGroup.getChildCount() > 0;
+        recentlyAddedSection.setVisibility(hasChips ? View.VISIBLE : View.GONE);
+        return hasChips;   // true when at least one Recently added chip is showing
     }
     /**
      * The search panel with an empty search box: the student's recent places and the popular
@@ -937,10 +938,11 @@ public class MapFragment extends Fragment {
         searchAdapter.addSection(getString(R.string.map_search_hotspots_heading), hotspots,
                 MapSearchAdapter.Kind.HOTSPOT);
         searchAdapter.showSections();
+        boolean hasRecentlyAdded = showRecentlyAdded(true);
 
         searchHeading.setVisibility(View.GONE);   // every section has its own heading
         searchEmpty.setText(R.string.map_search_no_recent);
-        searchEmpty.setVisibility(recent.isEmpty() && hotspots.isEmpty()
+        searchEmpty.setVisibility(recent.isEmpty() && hotspots.isEmpty() && !hasRecentlyAdded
                 ? View.VISIBLE : View.GONE);
     }
     /** Keeps only the places of the selected category chip. All places stay when "All" is selected. */
