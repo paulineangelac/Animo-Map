@@ -65,6 +65,14 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    public void openPlaceReview(String placeId) {
+        BottomNavigationView bottomNav = findViewById(R.id.bottom_navigation);
+        bottomNav.setSelectedItemId(R.id.navigation_map);
+        if (activeFragment instanceof MapFragment) {
+            ((MapFragment) activeFragment).openPlaceReview(placeId);
+        }
+    }
+
     private String getTabTag(int itemId) {
         if (itemId == R.id.navigation_map) return TAG_MAP;
         if (itemId == R.id.navigation_community) return TAG_COMMUNITY;

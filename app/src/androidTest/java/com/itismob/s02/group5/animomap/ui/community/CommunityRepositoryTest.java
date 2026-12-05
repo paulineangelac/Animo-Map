@@ -1,5 +1,6 @@
 package com.itismob.s02.group5.animomap.ui.community;
 
+import android.database.DatabaseUtils;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -8,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.PlacesTable;
 import com.itismob.s02.group5.animomap.data.PostPhotosTable;
 import com.itismob.s02.group5.animomap.data.PostsTable;
 import com.itismob.s02.group5.animomap.data.Session;
@@ -229,6 +231,51 @@ public class CommunityRepositoryTest {
             });
         } finally {
             deletePost(post);
+        }
+    }
+
+    @Test
+    public void onlyAuthorCanDeleteAndExistingReportsStayReviewable() throws Exception {
+        CommunityRepository community = new CommunityRepository(context);
+        ContributionsRepository contributions = new ContributionsRepository(context);
+        ModerationRepository moderation = new ModerationRepository(context);
+        long postId = onDatabase(() -> community.createPost(ALEX, CommunityPostType.POI_RECOMMENDATION,
+                "Owner deletion fixture", "A pending map recommendation.",
+                PostLocation.pin(context, 14.5648, 120.9933), Collections.emptyList()));
+        assertTrue(postId > 0);
+        try {
+            onDatabase(() -> {
+                assertTrue(community.toggleBookmark(postId, MIKA));
+                assertEquals(ModerationRepository.ReportResult.SUBMITTED,
+                        moderation.submitReport(postId, MIKA, "Test report"));
+                assertFalse(contributions.deleteOwnPost(postId, MIKA));
+                assertNotNull(community.loadPost(postId, MIKA));
+                assertTrue(contributions.loadSavedPosts(MIKA).stream()
+                        .anyMatch(post -> post.getId() == postId));
+
+                assertTrue(contributions.deleteOwnPost(postId, ALEX));
+                assertFalse(contributions.deleteOwnPost(postId, ALEX));
+                assertNull(community.loadPost(postId, MIKA));
+                for (CommunityRepository.Filter filter : CommunityRepository.Filter.values()) {
+                    assertFalse(community.loadFeed(MIKA, filter).stream()
+                            .anyMatch(post -> post.getId() == postId));
+                }
+                assertFalse(contributions.loadMyPosts(ALEX).stream().anyMatch(post -> post.getId() == postId));
+                assertFalse(contributions.loadSavedPosts(MIKA).stream().anyMatch(post -> post.getId() == postId));
+                assertFalse(contributions.loadPublicPosts(ALEX).stream().anyMatch(post -> post.getId() == postId));
+                assertTrue(moderation.loadReportQueue().stream()
+                        .anyMatch(report -> report.getPostId() == postId && report.isOpen()));
+                assertEquals(ModerationRepository.DecisionResult.DONE, moderation.keepPost(postId, MODERATOR));
+                assertNull(community.loadPost(postId, MIKA));
+                assertEquals(ModerationRepository.DecisionResult.ALREADY_DECIDED,
+                        moderation.approveAsNewPlace(postId, MODERATOR, "Deleted recommendation", "STUDY"));
+                assertEquals(0, DatabaseUtils.queryNumEntries(
+                        AnimoMapDatabase.getInstance(context).getReadableDatabase(), PlacesTable.TABLE_NAME,
+                        PlacesTable.COLUMN_ID + " = ?", new String[]{"community_post_" + postId}));
+                return null;
+            });
+        } finally {
+            CommunityTestSupport.deletePost(postId);
         }
     }
 

@@ -20,6 +20,8 @@ import androidx.recyclerview.widget.RecyclerView;
 import java.util.List;
 
 import com.google.android.material.imageview.ShapeableImageView;
+import com.google.android.material.snackbar.Snackbar;
+import com.itismob.s02.group5.animomap.MainActivity;
 import com.itismob.s02.group5.animomap.R;
 import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
 import com.itismob.s02.group5.animomap.data.Session;
@@ -36,9 +38,10 @@ public class ProfileFragment extends Fragment {
     // Views
     private ShapeableImageView ivProfilePhoto;
     private TextView tvProfileInitials, tvProfileName, tvProfileUsername, tvProfileBio, tvProfileDetails;
-    private TextView tvPostsHeading, tvReviewsHeading, tvModeratorSummary, savedPostsEmpty;
+    private TextView tvPostsHeading, tvReviewsHeading, tvCommentsHeading, commentsEmpty;
+    private TextView tvModeratorSummary, savedPostsEmpty;
     private Button btnEditProfile, btnLogout, btnOpenModeratorTools;
-    private RecyclerView rvMyPosts, rvMyReviews, rvSavedPosts;
+    private RecyclerView rvMyPosts, rvMyReviews, rvMyComments, rvSavedPosts;
     private View cardModeratorTools;
 
     public ProfileFragment() {
@@ -67,8 +70,11 @@ public class ProfileFragment extends Fragment {
         btnLogout = view.findViewById(R.id.btnLogout);
         tvPostsHeading = view.findViewById(R.id.tvPostsHeading);
         tvReviewsHeading = view.findViewById(R.id.tvReviewsHeading);
+        tvCommentsHeading = view.findViewById(R.id.tvCommentsHeading);
+        commentsEmpty = view.findViewById(R.id.myCommentsEmpty);
         rvMyPosts = view.findViewById(R.id.rvMyPosts);
         rvMyReviews = view.findViewById(R.id.rvMyReviews);
+        rvMyComments = view.findViewById(R.id.rvMyComments);
         savedPostsEmpty = view.findViewById(R.id.savedPostsEmpty);
         rvSavedPosts = view.findViewById(R.id.rvSavedPosts);
         cardModeratorTools = view.findViewById(R.id.cardModeratorTools);
@@ -77,6 +83,7 @@ public class ProfileFragment extends Fragment {
 
         rvMyPosts.setLayoutManager(new LinearLayoutManager(requireContext()));
         rvMyReviews.setLayoutManager(new LinearLayoutManager(requireContext()));
+        rvMyComments.setLayoutManager(new LinearLayoutManager(requireContext()));
         rvSavedPosts.setLayoutManager(new LinearLayoutManager(requireContext()));
 
         // Buttons
@@ -121,6 +128,7 @@ public class ProfileFragment extends Fragment {
             UserProfile profile = profiles.loadProfile(userId);
             List<MyPost> posts = contributions.loadMyPosts(userId);
             List<MyReview> reviews = contributions.loadMyReviews(userId);
+            List<MyComment> comments = contributions.loadMyComments(userId);
             List<MyPost> saved = contributions.loadSavedPosts(userId);
             int pendingRecommendations = isModerator ? moderation.countPendingRecommendations() : 0;
             int openReports = isModerator ? moderation.countOpenReportedPosts() : 0;
@@ -139,7 +147,7 @@ public class ProfileFragment extends Fragment {
                     Session.updateProfile(requireContext(), profile.getFullName(),
                             profile.getUsername(), profile.getPhotoUri());
                 }
-                showMyContributions(posts, reviews, saved);
+                showMyContributions(posts, reviews, comments, saved);
                 showModeratorTools(isModerator, pendingRecommendations, openReports);
             });
         });
@@ -189,16 +197,47 @@ public class ProfileFragment extends Fragment {
      * MY CONTRIBUTIONS: the student's posts (with review status), place reviews, and saved posts.
      * Tapping a saved post opens it in Community.
      */
-    private void showMyContributions(List<MyPost> posts, List<MyReview> reviews, List<MyPost> saved) {
+    private void showMyContributions(List<MyPost> posts, List<MyReview> reviews,
+                                     List<MyComment> comments, List<MyPost> saved) {
         tvPostsHeading.setText(getString(R.string.profile_posts_count, posts.size()));
-        rvMyPosts.setAdapter(new MyPostAdapter(posts));
+        rvMyPosts.setAdapter(new MyPostAdapter(posts,
+                postId -> CommunityPostDetailsActivity.open(requireContext(), postId),
+                this::confirmDeletePost));
 
         tvReviewsHeading.setText(getString(R.string.profile_reviews_count, reviews.size()));
-        rvMyReviews.setAdapter(new MyReviewAdapter(reviews));
+        rvMyReviews.setAdapter(new MyReviewAdapter(reviews,
+                placeId -> ((MainActivity) requireActivity()).openPlaceReview(placeId)));
+
+        tvCommentsHeading.setText(getString(R.string.profile_comments_count, comments.size()));
+        commentsEmpty.setVisibility(comments.isEmpty() ? View.VISIBLE : View.GONE);
+        rvMyComments.setAdapter(new MyCommentAdapter(comments,
+                comment -> CommunityPostDetailsActivity.openComment(requireContext(), comment.postId, comment.id),
+                this::confirmDeleteComment));
 
         savedPostsEmpty.setVisibility(saved.isEmpty() ? View.VISIBLE : View.GONE);
         rvSavedPosts.setAdapter(new MyPostAdapter(saved,
                 postId -> CommunityPostDetailsActivity.open(requireContext(), postId)));
+    }
+
+    private void confirmDeletePost(long postId) {
+        View requestedView = requireView();
+        ContributionActions.confirmDeletePost(requireActivity(), postId,
+                deleted -> afterDelete(requestedView, deleted ? R.string.profile_post_deleted
+                        : R.string.profile_post_delete_failed));
+    }
+
+    private void confirmDeleteComment(long commentId) {
+        View requestedView = requireView();
+        ContributionActions.confirmDeleteComment(requireActivity(), commentId,
+                deleted -> afterDelete(requestedView, deleted ? R.string.contribution_comment_deleted
+                        : R.string.contribution_comment_delete_failed));
+    }
+
+    private void afterDelete(View requestedView, int message) {
+        if (getView() != requestedView) return;
+        loadProfileScreen();
+        Snackbar.make(requestedView, message, Snackbar.LENGTH_SHORT)
+                .setAnchorView(R.id.bottom_navigation).show();
     }
 
     /*

@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.itismob.s02.group5.animomap.R;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Shows the student's place reviews on Profile.
@@ -19,9 +20,11 @@ import java.util.List;
 public class MyReviewAdapter extends RecyclerView.Adapter<MyReviewAdapter.ReviewViewHolder> {
 
     private final List<MyReview> reviews;
+    private final Consumer<String> onReviewSelected;
 
-    public MyReviewAdapter(List<MyReview> reviews) {
+    public MyReviewAdapter(List<MyReview> reviews, Consumer<String> onReviewSelected) {
         this.reviews = reviews;
+        this.onReviewSelected = onReviewSelected;
     }
 
     @NonNull
@@ -40,6 +43,7 @@ public class MyReviewAdapter extends RecyclerView.Adapter<MyReviewAdapter.Review
         holder.tvReviewMeta.setText(context.getString(R.string.my_item_meta,
                 review.getStars(), review.getPlaceType()));
         holder.tvReviewComment.setText(review.getComment());
+        holder.itemView.setOnClickListener(view -> onReviewSelected.accept(review.getPlaceId()));
     }
 
     @Override

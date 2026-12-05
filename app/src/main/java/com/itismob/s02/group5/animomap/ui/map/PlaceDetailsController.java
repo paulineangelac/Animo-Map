@@ -2,6 +2,7 @@ package com.itismob.s02.group5.animomap.ui.map;
 
 import android.app.AlertDialog;
 import android.content.Context;
+import android.graphics.Rect;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.AdapterView;
@@ -9,6 +10,7 @@ import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -42,6 +44,7 @@ public class PlaceDetailsController {
     private final PlaceReviewRepository repository;
     private final TextView description, ratingSummary, reviewsEmpty, reviewsToggle, detailsToggle;
     private final View detailsGroup;
+    private final ScrollView placeScroll;
     private final LinearLayout starsRow, reviewsList;
     private final Spinner sortSpinner;
     private final View deleteButton;
@@ -49,6 +52,8 @@ public class PlaceDetailsController {
     private MapPlace place;
     private boolean detailsOpen;
     private boolean expanded;
+    private boolean focusOwnReview;
+    private View reviewToReveal;
     private SortOrder sortOrder = SortOrder.MOST_RECENT;
     /** The reviews from the last database load. Null until the first load finishes. */
     private PlaceReviewRepository.Reviews loaded;
@@ -61,6 +66,7 @@ public class PlaceDetailsController {
         description = root.findViewById(R.id.tv_map_place_description);
         ratingSummary = root.findViewById(R.id.tv_map_place_rating);
         detailsGroup = root.findViewById(R.id.map_place_expanded);
+        placeScroll = root.findViewById(R.id.map_place_scroll);
         detailsToggle = root.findViewById(R.id.tv_map_details_toggle);
         starsRow = root.findViewById(R.id.ll_map_rating_stars);
         sortSpinner = root.findViewById(R.id.sp_map_review_sort);
@@ -98,6 +104,8 @@ public class PlaceDetailsController {
             place = newPlace;
             expanded = false;
             detailsOpen = false;
+            focusOwnReview = false;
+            reviewToReveal = null;
             loaded = null;   // the old place's reviews must not show on the new place
             reviewsList.removeAllViews();
         }
@@ -112,6 +120,30 @@ public class PlaceDetailsController {
         description.setVisibility(place.getDescription().isEmpty() ? View.GONE : View.VISIBLE);
         showDetailsGroup();
         loadReviews();
+    }
+
+    /** Profile can link to an older review, so show the complete list and scroll to the author's row. */
+    void showOwnReview() {
+        detailsOpen = true;
+        expanded = true;
+        focusOwnReview = true;
+        sortOrder = SortOrder.ALL_TIME;
+        sortSpinner.setSelection(2);
+        showDetailsGroup();
+        notifyContentChanged();
+        loadReviews();
+    }
+
+    /** Scroll after MapFragment has measured and capped the place card's height. */
+    void revealOwnReviewIfReady() {
+        if (reviewToReveal == null || reviewToReveal.getHeight() == 0) return;
+        if (reviewToReveal.isShown()) {
+            Rect bounds = new Rect();
+            reviewToReveal.getDrawingRect(bounds);
+            placeScroll.offsetDescendantRectToMyCoords(reviewToReveal, bounds);
+            placeScroll.scrollTo(0, bounds.top);
+        }
+        reviewToReveal = null;
     }
 
     /** Opens or closes the part of the card below the toggle, and updates the toggle's label. */
@@ -250,6 +282,8 @@ public class PlaceDetailsController {
     /** Lists the written reviews: two at first, all of them once expanded. */
     private void showReviews() {
         List<PlaceReview> written = loaded == null ? Collections.emptyList() : loaded.written;
+        boolean revealOwnReview = focusOwnReview || reviewToReveal != null;
+        reviewToReveal = null;
         reviewsList.removeAllViews();
         int shown = expanded ? written.size() : Math.min(COLLAPSED_REVIEWS, written.size());
         LayoutInflater inflater = LayoutInflater.from(context);
@@ -261,7 +295,11 @@ public class PlaceDetailsController {
                     R.string.place_review_meta, author, review.getStars(), review.getTimeAgo()));
             ((TextView) row.findViewById(R.id.tv_review_comment)).setText(review.getComment());
             reviewsList.addView(row);
+            if (revealOwnReview && detailsOpen && review.isMine()) {
+                reviewToReveal = row;
+            }
         }
+        focusOwnReview = false;
         reviewsEmpty.setText(sortOrder == SortOrder.MOST_RECENT
                 ? R.string.place_no_recent_reviews : R.string.place_no_written_reviews);
         reviewsEmpty.setVisibility(loaded != null && written.isEmpty() ? View.VISIBLE : View.GONE);

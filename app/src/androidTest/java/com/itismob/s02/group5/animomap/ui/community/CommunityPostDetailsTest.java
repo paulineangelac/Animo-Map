@@ -14,7 +14,11 @@ import com.itismob.s02.group5.animomap.MainActivity;
 import com.itismob.s02.group5.animomap.R;
 import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
 import com.itismob.s02.group5.animomap.data.PostsTable;
+import com.itismob.s02.group5.animomap.data.ReviewsTable;
 import com.itismob.s02.group5.animomap.data.Session;
+import com.itismob.s02.group5.animomap.data.UsersTable;
+import com.itismob.s02.group5.animomap.ui.map.PlaceReviewRepository;
+import com.itismob.s02.group5.animomap.ui.profile.ContributionsRepository;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -30,6 +34,7 @@ import static androidx.test.espresso.assertion.ViewAssertions.doesNotExist;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.ViewMatchers.hasDescendant;
 import static androidx.test.espresso.matcher.ViewMatchers.hasErrorText;
+import static androidx.test.espresso.matcher.ViewMatchers.hasSibling;
 import static androidx.test.espresso.matcher.ViewMatchers.isDescendantOfA;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
 import static androidx.test.espresso.matcher.ViewMatchers.isEnabled;
@@ -39,9 +44,196 @@ import static androidx.test.espresso.matcher.ViewMatchers.withText;
 import static org.hamcrest.CoreMatchers.allOf;
 import static org.hamcrest.CoreMatchers.not;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 @RunWith(AndroidJUnit4.class)
 public class CommunityPostDetailsTest {
+    @Test
+    public void authorCanCancelOrDeleteTheirPostFromProfile() throws Exception {
+        CommunityTestSupport.signIn(CommunityTestSupport.ALEX);
+        CommunityRepository repository = new CommunityRepository(CommunityTestSupport.context);
+        String body = "Delete from Profile. " + System.currentTimeMillis();
+        long postId = CommunityTestSupport.onDatabase(() -> repository.createPost(
+                CommunityTestSupport.ALEX, CommunityPostType.GENERAL_DISCUSSION, "", body,
+                null, Collections.emptyList()));
+        Matcher<View> ownPost = isDescendantOfA(withId(R.id.rvMyPosts));
+        Matcher<View> more = allOf(withId(R.id.my_post_more), ownPost, hasSibling(withText(body)));
+
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            onView(withId(R.id.navigation_community)).perform(click());
+            CommunityTestSupport.awaitDatabase();
+            onView(allOf(withText(body), isDisplayed())).check(matches(isDisplayed()));
+
+            onView(withId(R.id.navigation_profile)).perform(click());
+            CommunityTestSupport.awaitDatabase();
+            onView(allOf(withText(body), ownPost)).perform(scrollTo(), click());
+            CommunityTestSupport.awaitDatabase();
+            onView(withId(R.id.details_post_description)).check(matches(withText(body)));
+            onView(withId(R.id.post_details_back)).perform(click());
+            CommunityTestSupport.awaitDatabase();
+
+            onView(more).perform(scrollTo(), click());
+            onView(withText(R.string.profile_delete_post)).perform(click());
+            onView(withText(R.string.profile_delete_post_title)).check(matches(isDisplayed()));
+            onView(withId(android.R.id.button2)).perform(click());
+            onView(allOf(withText(body), ownPost)).check(matches(isDisplayed()));
+
+            onView(more).perform(click());
+            onView(withText(R.string.profile_delete_post)).perform(click());
+            onView(withId(android.R.id.button1)).perform(click());
+            CommunityTestSupport.awaitDatabase();
+            onView(allOf(withText(body), ownPost)).check(doesNotExist());
+
+            onView(withId(R.id.navigation_community)).perform(click());
+            CommunityTestSupport.awaitDatabase();
+            onView(allOf(withText(body), isDisplayed())).check(doesNotExist());
+        } finally {
+            CommunityTestSupport.deletePost(postId);
+        }
+    }
+
+    @Test
+    public void authorCanDeleteFromPostDetailsAndItDisappearsFromProfile() throws Exception {
+        CommunityTestSupport.signIn(CommunityTestSupport.ALEX);
+        CommunityRepository repository = new CommunityRepository(CommunityTestSupport.context);
+        String body = "Delete in details. " + System.currentTimeMillis();
+        long postId = CommunityTestSupport.onDatabase(() -> repository.createPost(
+                CommunityTestSupport.ALEX, CommunityPostType.GENERAL_DISCUSSION, "", body,
+                null, Collections.emptyList()));
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            onView(withId(R.id.navigation_community)).perform(click());
+            CommunityTestSupport.awaitDatabase();
+            onView(withText(body)).perform(click());
+            CommunityTestSupport.awaitDatabase();
+            onView(withId(R.id.details_post_more)).perform(click());
+            onView(withText(R.string.profile_delete_post)).perform(click());
+            onView(withId(android.R.id.button1)).perform(click());
+            CommunityTestSupport.awaitDatabase();
+            onView(allOf(withText(body), isDisplayed())).check(doesNotExist());
+            onView(withId(R.id.navigation_profile)).perform(click());
+            CommunityTestSupport.awaitDatabase();
+            onView(allOf(withText(body), isDescendantOfA(withId(R.id.rvMyPosts)))).check(doesNotExist());
+        } finally {
+            CommunityTestSupport.deletePost(postId);
+        }
+    }
+
+    @Test
+    public void myCommentsOpenTheExactCommentAndDeleteFromEitherScreen() throws Exception {
+        CommunityTestSupport.signIn(CommunityTestSupport.ALEX);
+        Context context = CommunityTestSupport.context;
+        CommunityRepository repository = new CommunityRepository(context);
+        String postBody = "Comment navigation fixture. " + System.currentTimeMillis();
+        String fromDetails = "Delete this comment in Post Details.";
+        String fromProfile = "Delete this comment from Profile.";
+        String otherComment = "Another student's comment.";
+        long postId = CommunityTestSupport.onDatabase(() -> repository.createPost(
+                CommunityTestSupport.MIKA, CommunityPostType.GENERAL_DISCUSSION, "", postBody,
+                null, Collections.emptyList()));
+        try {
+            CommunityTestSupport.onDatabase(() -> {
+                assertTrue(repository.addComment(postId, CommunityTestSupport.ALEX, fromDetails));
+                for (int i = 0; i < 8; i++) {
+                    assertTrue(repository.addComment(postId, CommunityTestSupport.MIKA, "Newer comment " + i));
+                }
+                assertTrue(repository.addComment(postId, CommunityTestSupport.ALEX, fromProfile));
+                assertTrue(repository.addComment(postId, CommunityTestSupport.MIKA, otherComment));
+                long otherId = repository.loadComments(postId).get(0).id;
+                assertFalse(new ContributionsRepository(context).deleteOwnComment(otherId, CommunityTestSupport.ALEX));
+                return null;
+            });
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                onView(withId(R.id.navigation_profile)).perform(click());
+                CommunityTestSupport.awaitDatabase();
+                onView(allOf(withId(R.id.my_comment_body), withText(fromDetails))).perform(scrollTo(), click());
+                CommunityTestSupport.awaitDatabase();
+                onView(allOf(withId(R.id.comment_text), withText(fromDetails))).check(matches(isDisplayed()));
+                onView(commentMenu(R.id.details_comment_more, fromDetails)).perform(click());
+                onView(withText(R.string.contribution_delete_comment)).perform(click());
+                onView(withId(android.R.id.button2)).perform(click());
+                onView(allOf(withId(R.id.comment_text), withText(fromDetails))).check(matches(isDisplayed()));
+                onView(commentMenu(R.id.details_comment_more, fromDetails)).perform(click());
+                onView(withText(R.string.contribution_delete_comment)).perform(click());
+                onView(withId(android.R.id.button1)).perform(click());
+                CommunityTestSupport.awaitDatabase();
+                onView(allOf(withId(R.id.comment_text), withText(fromDetails))).check(doesNotExist());
+                onView(withId(R.id.post_details_back)).perform(click());
+                CommunityTestSupport.awaitDatabase();
+                onView(allOf(withId(R.id.my_comment_body), withText(fromDetails))).check(doesNotExist());
+
+                onView(commentMenu(R.id.my_comment_more, fromProfile)).perform(scrollTo(), click());
+                onView(withText(R.string.contribution_delete_comment)).perform(click());
+                onView(withId(android.R.id.button1)).perform(click());
+                CommunityTestSupport.awaitDatabase();
+                onView(allOf(withId(R.id.my_comment_body), withText(fromProfile))).check(doesNotExist());
+
+                onView(withId(R.id.navigation_community)).perform(click());
+                CommunityTestSupport.awaitDatabase();
+                Matcher<View> inPost = isDescendantOfA(allOf(
+                        withId(R.id.community_post_card), hasDescendant(withText(postBody))));
+                onView(allOf(withId(R.id.community_comments_button), inPost)).perform(click());
+                CommunityTestSupport.awaitDatabase();
+                onView(allOf(withId(R.id.comment_text), withText(otherComment))).check(matches(isDisplayed()));
+                onView(commentMenu(R.id.details_comment_more, otherComment)).check(matches(not(isDisplayed())));
+                assertFalse(CommunityTestSupport.onDatabase(() -> repository.loadComments(postId).stream()
+                        .anyMatch(comment -> fromProfile.equals(comment.text) || fromDetails.equals(comment.text))));
+            }
+        } finally {
+            CommunityTestSupport.deletePost(postId);
+        }
+    }
+
+    private static Matcher<View> commentMenu(int id, String body) {
+        return allOf(withId(id), hasSibling(hasDescendant(withText(body))));
+    }
+
+    @Test
+    public void writtenReviewOpensItsPlaceAndRatingOnlyDoesNotAppear() throws Exception {
+        Context context = CommunityTestSupport.context;
+        long now = System.currentTimeMillis();
+        long userId = CommunityTestSupport.onDatabase(() -> {
+            ContentValues account = new ContentValues();
+            account.put(UsersTable.COLUMN_EMAIL, "review" + now + "@dlsu.edu.ph");
+            account.put(UsersTable.COLUMN_USERNAME, "review" + now);
+            account.put(UsersTable.COLUMN_FULL_NAME, "Review navigation test");
+            account.put(UsersTable.COLUMN_PASSWORD_HASH, "test");
+            account.put(UsersTable.COLUMN_PASSWORD_SALT, "test");
+            account.put(UsersTable.COLUMN_CREATED_AT, now);
+            return AnimoMapDatabase.getInstance(context).getWritableDatabase()
+                    .insertOrThrow(UsersTable.TABLE_NAME, null, account);
+        });
+        String body = "My written review of Henry Sy.";
+        try {
+            CommunityTestSupport.signIn(userId);
+            CommunityTestSupport.onDatabase(() -> {
+                PlaceReviewRepository reviews = new PlaceReviewRepository(context);
+                reviews.saveRating(userId, "henry_sy", 5);
+                reviews.saveReview(userId, "henry_sy", body);
+                reviews.saveRating(userId, "gokongwei", 4);
+                ContentValues old = new ContentValues();
+                old.put(ReviewsTable.COLUMN_CREATED_AT, now - 60L * 24 * 60 * 60 * 1000);
+                old.putNull(ReviewsTable.COLUMN_UPDATED_AT);
+                AnimoMapDatabase.getInstance(context).getWritableDatabase().update(ReviewsTable.TABLE_NAME, old,
+                        ReviewsTable.COLUMN_USER_ID + " = ? AND " + ReviewsTable.COLUMN_PLACE_ID + " = ?",
+                        new String[]{String.valueOf(userId), "henry_sy"});
+                return null;
+            });
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                onView(withId(R.id.navigation_profile)).perform(click());
+                CommunityTestSupport.awaitDatabase();
+                onView(allOf(withId(R.id.tvReviewPlace), withText("Gokongwei Hall"))).check(doesNotExist());
+                onView(allOf(withId(R.id.tvReviewComment), withText(body))).perform(scrollTo(), click());
+                CommunityTestSupport.awaitDatabase();
+                onView(withId(R.id.tv_map_place_name)).check(matches(withText("Henry Sy Sr. Hall")));
+                onView(allOf(withId(R.id.tv_review_comment), withText(body))).check(matches(isDisplayed()));
+            }
+        } finally {
+            CommunityTestSupport.onDatabase(() -> AnimoMapDatabase.getInstance(context).getWritableDatabase()
+                    .delete(UsersTable.TABLE_NAME, UsersTable.COLUMN_ID + " = ?",
+                            new String[]{String.valueOf(userId)}));
+        }
+    }
+
     @Test
     public void feedOpensDetailsAndShowsUpdatedCountAfterComment() throws Exception {
         CommunityTestSupport.signIn(CommunityTestSupport.ALEX);
@@ -122,6 +314,7 @@ public class CommunityPostDetailsTest {
             onView(withText(body)).perform(click());
             CommunityTestSupport.awaitDatabase();
             onView(withId(R.id.details_post_more)).perform(click());
+            onView(withText(R.string.profile_delete_post)).check(doesNotExist());
             onView(withText(R.string.community_report_post)).perform(click());
             onView(withText(R.string.community_report_false_info)).perform(scrollTo(), click());
             onView(withId(R.id.report_extra)).perform(scrollTo(), replaceText(longContext));

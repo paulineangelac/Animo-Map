@@ -20,6 +20,7 @@ import com.google.android.material.snackbar.Snackbar;
 import com.itismob.s02.group5.animomap.R;
 import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
 import com.itismob.s02.group5.animomap.data.Session;
+import com.itismob.s02.group5.animomap.ui.profile.ContributionActions;
 import com.itismob.s02.group5.animomap.ui.profile.UserProfile;
 
 import java.util.Collections;
@@ -30,6 +31,7 @@ import java.util.function.BooleanSupplier;
 public class CommunityPostDetailsActivity extends AppCompatActivity {
     static final String EXTRA_POST_ID = "community.details.post_id";
     static final String EXTRA_OPEN_COMMENTS = "community.details.open_comments";
+    private static final String EXTRA_COMMENT_ID = "community.details.comment_id";
     private static final String STATE_NEWEST_FIRST = "newest_first";
 
     private CommunityPost post;
@@ -44,10 +46,15 @@ public class CommunityPostDetailsActivity extends AppCompatActivity {
     private List<CommunityComment> savedComments = Collections.emptyList();
     private boolean newestFirst = true;
     private boolean focusComments;
+    private long requestedCommentId;
     private boolean saving;
 
     public static void open(Context context, long postId) {
         context.startActivity(intent(context, postId, false));
+    }
+
+    public static void openComment(Context context, long postId, long commentId) {
+        context.startActivity(intent(context, postId, true).putExtra(EXTRA_COMMENT_ID, commentId));
     }
 
     static Intent intent(Context context, long postId, boolean openComments) {
@@ -67,6 +74,7 @@ public class CommunityPostDetailsActivity extends AppCompatActivity {
         repository = new CommunityRepository(this);
         postId = getIntent().getLongExtra(EXTRA_POST_ID, -1);
         focusComments = state == null && getIntent().getBooleanExtra(EXTRA_OPEN_COMMENTS, false);
+        requestedCommentId = getIntent().getLongExtra(EXTRA_COMMENT_ID, -1);
 
         if (state != null) {
             newestFirst = state.getBoolean(STATE_NEWEST_FIRST, true);
@@ -106,7 +114,7 @@ public class CommunityPostDetailsActivity extends AppCompatActivity {
                 savedComments = comments;
                 if (adapter == null) {
                     adapter = new CommunityPostDetailsAdapter(UserProfile.load(this),
-                            this::showSortMenu, this::showPostMenu, view -> toggleVote());
+                            this::showSortMenu, this::showPostMenu, view -> toggleVote(), this::showCommentMenu);
                     list.setAdapter(adapter);
                 }
                 refreshComments();
@@ -114,7 +122,7 @@ public class CommunityPostDetailsActivity extends AppCompatActivity {
                 send.setEnabled(!saving && userId != Session.NO_USER);
                 if (focusComments) {
                     focusComments = false;
-                    scrollToComments();
+                    layout.scrollToPositionWithOffset(adapter.positionForComment(requestedCommentId), 0);
                 }
             });
         } catch (RuntimeException e) {
@@ -220,10 +228,30 @@ public class CommunityPostDetailsActivity extends AppCompatActivity {
     }
 
     private void showPostMenu(View anchor) {
+        if (post == null) return;
+        if (post.getAuthorId() == Session.getCurrentUserId(this)) {
+            ContributionActions.showDeleteMenu(anchor, R.string.profile_delete_post, () ->
+                    ContributionActions.confirmDeletePost(this, postId, deleted -> {
+                        if (deleted) showUnavailable(R.string.profile_post_deleted);
+                        else showMessage(R.string.profile_post_delete_failed);
+                    }));
+            return;
+        }
         CommunityReportDialog.showMenu(this, anchor, postId, (message, unavailable) -> {
             if (unavailable) showUnavailable(message);
             else showMessage(message);
         });
+    }
+
+    private void showCommentMenu(View anchor, CommunityComment comment) {
+        if (comment.authorId != Session.getCurrentUserId(this)) return;
+        ContributionActions.showDeleteMenu(anchor, R.string.contribution_delete_comment, () ->
+                ContributionActions.confirmDeleteComment(this, comment.id, deleted -> {
+                    long userId = Session.getCurrentUserId(this);
+                    AnimoMapDatabase.runInBackground(() -> loadPost(userId, () ->
+                            showMessage(deleted ? R.string.contribution_comment_deleted
+                                    : R.string.contribution_comment_delete_failed)));
+                }));
     }
 
     private void showMessage(int message) {

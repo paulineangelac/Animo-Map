@@ -128,6 +128,7 @@ public class MapFragment extends Fragment {
     private MapPlace selected;
     // A place to select once the places finish loading (after Android closed the app in the background)
     private String pendingSelectedId;
+    private String pendingReviewPlaceId;
     private MapPlace.Category category;
     private boolean demo, routingMode, updatingUi, focusRequested;
     private int selectedRouteIndex = 0;
@@ -276,6 +277,7 @@ public class MapFragment extends Fragment {
             if (!isAdded() || getView() != root) { return; }
             observedTree = root.getViewTreeObserver();
             if (!updateViewport()) { return; }
+            details.revealOwnReviewIfReady();
             if (focusRequested && selected != null) {
                 focusRequested = false;
                 if (routingMode) { focusOnSelectedRoute(); }
@@ -321,11 +323,27 @@ public class MapFragment extends Fragment {
         });
     }
 
+    public void openPlaceReview(String placeId) {
+        pendingReviewPlaceId = placeId;
+        loadPlaces();
+    }
+
     /**
      * The place list was just rebuilt, so the selected place and recent places are looked up
      * again by ID. Markers and search results are redrawn to include any newly approved places.
      */
     private void onPlacesLoaded() {
+        if (pendingReviewPlaceId != null) {
+            MapPlace reviewedPlace = PlaceRepository.findPlace(pendingReviewPlaceId);
+            pendingReviewPlaceId = null;
+            if (reviewedPlace != null) {
+                loadRecentPlaces();
+                select(reviewedPlace, true);
+                details.showOwnReview();
+                return;
+            }
+            Toast.makeText(requireContext(), R.string.profile_review_place_unavailable, Toast.LENGTH_SHORT).show();
+        }
         String selectedId = selected != null ? selected.getId() : pendingSelectedId;
         boolean wasSelected = selected != null;
         selected = PlaceRepository.findPlace(selectedId);

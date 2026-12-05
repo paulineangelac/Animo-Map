@@ -21,6 +21,7 @@ import com.itismob.s02.group5.animomap.ui.profile.UserProfile;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.function.BiConsumer;
 
 final class CommunityPostDetailsAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     static final int COMMENTS_POSITION = 1;
@@ -32,17 +33,20 @@ final class CommunityPostDetailsAdapter extends RecyclerView.Adapter<RecyclerVie
     private CommunityPost post;
     private final UserProfile profile;
     private final View.OnClickListener onSort;
-    private final View.OnClickListener onReport;
+    private final View.OnClickListener onPostMenu;
     private final View.OnClickListener onVote;
+    private final BiConsumer<View, CommunityComment> onCommentMenu;
     private List<CommunityComment> comments = Collections.emptyList();
     private boolean newestFirst = true;
 
     CommunityPostDetailsAdapter(UserProfile profile, View.OnClickListener onSort,
-                                View.OnClickListener onReport, View.OnClickListener onVote) {
+                                View.OnClickListener onPostMenu, View.OnClickListener onVote,
+                                BiConsumer<View, CommunityComment> onCommentMenu) {
         this.profile = profile;
         this.onSort = onSort;
-        this.onReport = onReport;
+        this.onPostMenu = onPostMenu;
         this.onVote = onVote;
+        this.onCommentMenu = onCommentMenu;
     }
 
     void showContent(CommunityPost post, List<CommunityComment> comments, boolean newestFirst) {
@@ -55,6 +59,13 @@ final class CommunityPostDetailsAdapter extends RecyclerView.Adapter<RecyclerVie
     @Override
     public int getItemCount() {
         return HEADER_COUNT + comments.size();
+    }
+
+    int positionForComment(long commentId) {
+        for (int i = 0; i < comments.size(); i++) {
+            if (comments.get(i).id == commentId) return HEADER_COUNT + i;
+        }
+        return COMMENTS_POSITION;
     }
 
     @Override
@@ -129,7 +140,7 @@ final class CommunityPostDetailsAdapter extends RecyclerView.Adapter<RecyclerVie
         int commentCount = comments.size();
         holder.comments.setText(context.getResources().getQuantityString(
                 R.plurals.community_comments_count, commentCount, commentCount));
-        holder.more.setOnClickListener(onReport);
+        holder.more.setOnClickListener(onPostMenu);
     }
 
     private void bindCommentsHeader(CommentsHeaderHolder holder) {
@@ -152,6 +163,9 @@ final class CommunityPostDetailsAdapter extends RecyclerView.Adapter<RecyclerVie
         String username = formatUsername(context, comment.username);
         bindAuthor(holder.name, holder.avatar, comment.authorName, username, comment.authorId);
         holder.body.setText(comment.text);
+        boolean isOwner = comment.authorId == profile.getUserId();
+        holder.more.setVisibility(isOwner ? View.VISIBLE : View.GONE);
+        holder.more.setOnClickListener(isOwner ? view -> onCommentMenu.accept(view, comment) : null);
         long now = System.currentTimeMillis();
         holder.time.setText(now - comment.createdAtMillis < DateUtils.MINUTE_IN_MILLIS
                 ? context.getString(R.string.community_time_now)
@@ -236,6 +250,8 @@ final class CommunityPostDetailsAdapter extends RecyclerView.Adapter<RecyclerVie
         final TextView time;
         final TextView body;
 
+        final View more;
+
         CommentHolder(View view) {
             super(view);
             avatar = view.findViewById(R.id.comment_author_avatar);
@@ -244,6 +260,7 @@ final class CommunityPostDetailsAdapter extends RecyclerView.Adapter<RecyclerVie
             name = view.findViewById(R.id.comment_author_name);
             time = view.findViewById(R.id.comment_time);
             body = view.findViewById(R.id.comment_text);
+            more = view.findViewById(R.id.details_comment_more);
         }
     }
 }
