@@ -232,6 +232,18 @@
             android:contentDescription="@string/map_my_location"
             app:tint="@color/text_primary" />
     </LinearLayout>
+    <ImageButton
+        android:id="@+id/btn_map_pin"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="16dp"
+        android:layout_marginBottom="16dp"
+        android:background="@drawable/bg_map_control"
+        android:src="@drawable/ic_map_pin"
+        android:padding="12dp"
+        android:contentDescription="@string/map_set_starting_point"
+        app:tint="@color/text_primary" />
     <TextView
         android:id="@+id/tv_map_token_missing"
         android:layout_width="match_parent"
@@ -336,7 +348,7 @@
                         android:layout_marginTop="12dp"
                         android:text="@string/map_get_directions"
                         android:textColor="@color/white"
-                        app:backgroundTint="@color/primary_teal" />
+                        app:backgroundTint="@color/primary_teal_button" />
                     <LinearLayout
                         android:id="@+id/map_route_options_container"
                         android:layout_width="match_parent"
