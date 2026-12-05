@@ -21,10 +21,12 @@ import java.util.List;
 
 import com.google.android.material.imageview.ShapeableImageView;
 import com.itismob.s02.group5.animomap.R;
-import com.itismob.s02.group5.animomap.data.UserAccounts;
+import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.Session;
 import com.itismob.s02.group5.animomap.ui.auth.LoginActivity;
+import com.itismob.s02.group5.animomap.ui.community.CommunityPostDetailsActivity;
 import com.itismob.s02.group5.animomap.ui.groups.GroupsDataSource;
-import com.itismob.s02.group5.animomap.ui.moderation.ModerationDataSource;
+import com.itismob.s02.group5.animomap.ui.moderation.ModerationRepository;
 import com.itismob.s02.group5.animomap.ui.moderation.ModeratorActivity;
 import com.itismob.s02.group5.animomap.ui.moderation.UserRole;
 
@@ -34,12 +36,14 @@ public class ProfileFragment extends Fragment {
     // Views
     private ShapeableImageView ivProfilePhoto;
     private TextView tvProfileInitials, tvProfileName, tvProfileUsername, tvProfileBio, tvProfileDetails;
-    private Button btnEditProfile, btnLogout;
-    private TextView tvPostsHeading, tvReviewsHeading;
-    private RecyclerView rvMyPosts, rvMyReviews;
+    private TextView tvPostsHeading, tvReviewsHeading, tvModeratorSummary, savedPostsEmpty;
+    private Button btnEditProfile, btnLogout, btnOpenModeratorTools;
+    private RecyclerView rvMyPosts, rvMyReviews, rvSavedPosts;
     private View cardModeratorTools;
-    private TextView tvModeratorSummary;
-    private Button btnOpenModeratorTools;
+
+    public ProfileFragment() {
+        // Required empty public constructor
+    }
 
     @Nullable
     @Override
@@ -65,9 +69,15 @@ public class ProfileFragment extends Fragment {
         tvReviewsHeading = view.findViewById(R.id.tvReviewsHeading);
         rvMyPosts = view.findViewById(R.id.rvMyPosts);
         rvMyReviews = view.findViewById(R.id.rvMyReviews);
+        savedPostsEmpty = view.findViewById(R.id.savedPostsEmpty);
+        rvSavedPosts = view.findViewById(R.id.rvSavedPosts);
         cardModeratorTools = view.findViewById(R.id.cardModeratorTools);
         tvModeratorSummary = view.findViewById(R.id.tvModeratorSummary);
         btnOpenModeratorTools = view.findViewById(R.id.btnOpenModeratorTools);
+
+        rvMyPosts.setLayoutManager(new LinearLayoutManager(requireContext()));
+        rvMyReviews.setLayoutManager(new LinearLayoutManager(requireContext()));
+        rvSavedPosts.setLayoutManager(new LinearLayoutManager(requireContext()));
 
         // Buttons
         btnEditProfile.setOnClickListener(v ->
@@ -75,39 +85,83 @@ public class ProfileFragment extends Fragment {
         btnLogout.setOnClickListener(v -> confirmLogout());
         btnOpenModeratorTools.setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), ModeratorActivity.class)));
-
-        // Lists of the student's posts and reviews
-        showMyContributions();
     }
 
+    /*
+     * Runs every time Profile comes back into view, so edits, new posts, reviews,
+     * and bookmarks show up. Everything is read from the database in the background.
+     */
     @Override
     public void onResume() {
         super.onResume();
-        // Runs every time Profile comes back into view, so changes saved in Edit Profile show up
-        showProfile();
-        showModeratorTools();
+        loadProfileScreen();
+    }
+
+    // MainActivity hides and shows tabs instead of recreating them, so also reload when shown again
+    @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (!hidden) {
+            loadProfileScreen();
+        }
+    }
+
+    private void loadProfileScreen() {
+        if (getView() == null) {
+            return;
+        }
+        long userId = Session.getCurrentUserId(requireContext());
+        boolean isModerator = UserRole.isModerator(requireContext());
+
+        ProfileRepository profiles = new ProfileRepository(requireContext());
+        ContributionsRepository contributions = new ContributionsRepository(requireContext());
+        ModerationRepository moderation = new ModerationRepository(requireContext());
+
+        AnimoMapDatabase.runInBackground(() -> {
+            UserProfile profile = profiles.loadProfile(userId);
+            List<MyPost> posts = contributions.loadMyPosts(userId);
+            List<MyReview> reviews = contributions.loadMyReviews(userId);
+            List<MyPost> saved = contributions.loadSavedPosts(userId);
+            int pendingRecommendations = isModerator ? moderation.countPendingRecommendations() : 0;
+            int openReports = isModerator ? moderation.countOpenReportedPosts() : 0;
+
+            if (getActivity() == null) {
+                return;
+            }
+            getActivity().runOnUiThread(() -> {
+                // The student logged out or switched accounts while this was loading
+                if (getView() == null || !isAdded() || Session.getCurrentUserId(requireContext()) != userId) {
+                    return;
+                }
+                if (profile != null) {
+                    showProfile(profile);
+                    // Keeps the Session's quick copy (used by other screens) in sync
+                    Session.updateProfile(requireContext(), profile.getFullName(),
+                            profile.getUsername(), profile.getPhotoUri());
+                }
+                showMyContributions(posts, reviews, saved);
+                showModeratorTools(isModerator, pendingRecommendations, openReports);
+            });
+        });
     }
 
     /*
      * MODERATOR TOOLS: only moderators see this card. It shows how many items still need review.
      */
-    private void showModeratorTools() {
-        if (!UserRole.isModerator(requireContext())) {
+    private void showModeratorTools(boolean isModerator, int pendingRecommendations, int openReports) {
+        if (!isModerator) {
             cardModeratorTools.setVisibility(View.GONE);
             return;
         }
         tvModeratorSummary.setText(getString(R.string.moderator_card_summary,
-                ModerationDataSource.countPendingRecommendations(),
-                ModerationDataSource.countOpenReports()));
+                pendingRecommendations, openReports));
         cardModeratorTools.setVisibility(View.VISIBLE);
     }
 
     /*
      * SHOW PROFILE: fills the profile card with the saved details.
      */
-    private void showProfile() {
-        UserProfile profile = UserProfile.load(requireContext());
-
+    private void showProfile(UserProfile profile) {
         tvProfileName.setText(profile.getFullName());
         tvProfileUsername.setText(getString(R.string.profile_username_format, profile.getUsername()));
 
@@ -132,20 +186,19 @@ public class ProfileFragment extends Fragment {
     }
 
     /*
-     * MY CONTRIBUTIONS: lists the student's posts (with review status) and place reviews.
-     * Prototype: sample data from MyContributionsDataSource.
+     * MY CONTRIBUTIONS: the student's posts (with review status), place reviews, and saved posts.
+     * Tapping a saved post opens it in Community.
      */
-    private void showMyContributions() {
-        List<MyPost> posts = MyContributionsDataSource.getMyPosts();
-        List<MyReview> reviews = MyContributionsDataSource.getMyReviews();
-
+    private void showMyContributions(List<MyPost> posts, List<MyReview> reviews, List<MyPost> saved) {
         tvPostsHeading.setText(getString(R.string.profile_posts_count, posts.size()));
-        rvMyPosts.setLayoutManager(new LinearLayoutManager(requireContext()));
         rvMyPosts.setAdapter(new MyPostAdapter(posts));
 
         tvReviewsHeading.setText(getString(R.string.profile_reviews_count, reviews.size()));
-        rvMyReviews.setLayoutManager(new LinearLayoutManager(requireContext()));
         rvMyReviews.setAdapter(new MyReviewAdapter(reviews));
+
+        savedPostsEmpty.setVisibility(saved.isEmpty() ? View.VISIBLE : View.GONE);
+        rvSavedPosts.setAdapter(new MyPostAdapter(saved,
+                postId -> CommunityPostDetailsActivity.open(requireContext(), postId)));
     }
 
     /*
@@ -161,12 +214,12 @@ public class ProfileFragment extends Fragment {
     }
 
     /*
-     * Opens the Login screen and clears every screen behind it,
+     * Forgets who is logged in (their account and data stay in the database), turns location
+     * sharing off, then opens the Login screen and clears every screen behind it,
      * so pressing Back after logging out can't return to the app.
-     * The account and its groups stay saved; only "who is logged in" is cleared.
      */
     private void logOut() {
-        UserAccounts.logOut(requireContext());
+        Session.logOut(requireContext());
         GroupsDataSource.setMySharing(GroupsDataSource.AUDIENCE_OFF, "");
         Intent intent = new Intent(requireContext(), LoginActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);

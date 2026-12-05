@@ -1,22 +1,23 @@
 package com.itismob.s02.group5.animomap.data;
 
 /**
- * One row of the users table: an account and its public details.
+ * One account from the users table, without the password columns.
+ * UserRepository makes these; Session.logIn(...) remembers the one that logged in.
  */
 public class UserAccount {
 
     private final long id;
     private final String email;
-    private final String fullName;
     private final String username;   // saved without the "@"
-    private final String photoUri;   // "" when there's no photo
+    private final String fullName;
+    private final String role;       // UsersTable.ROLE_STUDENT or UsersTable.ROLE_MODERATOR
 
-    public UserAccount(long id, String email, String fullName, String username, String photoUri) {
+    public UserAccount(long id, String email, String username, String fullName, String role) {
         this.id = id;
         this.email = email;
-        this.fullName = fullName;
         this.username = username;
-        this.photoUri = photoUri == null ? "" : photoUri;
+        this.fullName = fullName;
+        this.role = role;
     }
 
     public long getId() {
@@ -27,15 +28,19 @@ public class UserAccount {
         return email;
     }
 
-    public String getFullName() {
-        return fullName;
-    }
-
     public String getUsername() {
         return username;
     }
 
-    public String getPhotoUri() {
-        return photoUri;
+    public String getFullName() {
+        return fullName;
+    }
+
+    public String getRole() {
+        return role;
+    }
+
+    public boolean isModerator() {
+        return UsersTable.ROLE_MODERATOR.equals(role);
     }
 }

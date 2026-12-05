@@ -46,6 +46,7 @@
     <string name="groups_error_invalid_code">Invite codes have 6 letters or numbers.</string>
     <string name="groups_error_code_not_found">No group uses this code. Check it with the person who invited you.</string>
     <string name="groups_error_login_required">Log in again to use groups.</string>
+    <string name="groups_error_create_failed">Couldn\'t create the group. Check the name and try again.</string>
     <string name="groups_error_already_member">You\'re already in %1$s.</string>
     <string name="groups_joined_success">You joined %1$s.</string>
 
@@ -70,6 +71,7 @@
 
     <!-- Member rows -->
     <string name="group_member_you">%1$s (You)</string>
+    <string name="group_member_owner">%1$s · Owner</string>
     <string name="group_member_presence">%1$s · Updated %2$s</string>
     <string name="group_member_not_sharing">Not sharing their location</string>
     <string name="group_member_avatar_description">Profile picture of %1$s</string>

@@ -22,7 +22,8 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.itismob.s02.group5.animomap.R;
-import com.itismob.s02.group5.animomap.data.UserAccounts;
+import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.Session;
 
 import java.util.Locale;
 
@@ -85,35 +86,35 @@ public class GroupDetailsActivity extends AppCompatActivity {
         findViewById(R.id.btnCopyInviteCode).setOnClickListener(v -> copyInviteCode());
         findViewById(R.id.btnShareInviteCode).setOnClickListener(v -> shareInviteCode());
 
-        // Which group to show. findGroupForMember returns null unless the logged-in account
-        // is a member, so non-members can't see the details or the member list.
+        // Which group to show. It's loaded in onResume.
         groupId = getIntent().getLongExtra(EXTRA_GROUP_ID, -1);
-        group = GroupsDataSource.findGroupForMember(this, groupId);
-        if (group == null) {
-            Toast.makeText(this, R.string.group_details_not_found, Toast.LENGTH_SHORT).show();
-            finish();
-        }
     }
 
     /*
-     * Fill the screen every time it comes back into view (for example, after viewing a member's
-     * profile), so "Updated ... ago" times stay current.
+     * Load the group every time the screen comes back into view (for example, after viewing a
+     * member's profile), so new members, profile changes, and "Updated ... ago" times stay current.
+     * findGroupForMember returns null unless the logged-in account is a member, so non-members
+     * (or someone who switched accounts) can't see the details or the member list.
      */
     @Override
     protected void onResume() {
         super.onResume();
-        if (group == null) {
-            return;
-        }
-        // Reload from SQLite, so new members and profile changes show, and access is checked again
-        // (for example, after logging in as another account)
-        group = GroupsDataSource.findGroupForMember(this, groupId);
-        if (group == null) {
-            Toast.makeText(this, R.string.group_details_not_found, Toast.LENGTH_SHORT).show();
-            finish();
-            return;
-        }
-        showGroup();
+        Context appContext = getApplicationContext();
+        AnimoMapDatabase.runInBackground(() -> {
+            GroupItem loaded = GroupsDataSource.findGroupForMember(appContext, groupId);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                if (loaded == null) {
+                    Toast.makeText(this, R.string.group_details_not_found, Toast.LENGTH_SHORT).show();
+                    finish();
+                    return;
+                }
+                group = loaded;
+                showGroup();
+            });
+        });
     }
 
     private void showGroup() {
@@ -124,7 +125,7 @@ public class GroupDetailsActivity extends AppCompatActivity {
         // Example: "4 members · Created by Mika S."
         String memberCount = getResources().getQuantityString(
                 R.plurals.groups_member_count, group.getMemberCount(), group.getMemberCount());
-        if (group.getCreatedById() == UserAccounts.getCurrentUserId(this)) {
+        if (group.getCreatedById() == Session.getCurrentUserId(this)) {
             tvGroupMeta.setText(getString(R.string.group_details_meta_by_you, memberCount));
         } else {
             tvGroupMeta.setText(getString(R.string.group_details_meta_by_other, memberCount, group.getCreatedByName()));
@@ -152,6 +153,9 @@ public class GroupDetailsActivity extends AppCompatActivity {
 
     // Puts the invite code on the clipboard so it can be pasted into a chat
     private void copyInviteCode() {
+        if (group == null) {
+            return;   // still loading
+        }
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard != null) {
             clipboard.setPrimaryClip(ClipData.newPlainText(
@@ -162,6 +166,9 @@ public class GroupDetailsActivity extends AppCompatActivity {
 
     // Opens the phone's share sheet (Messenger, SMS, email, ...) with an invite message
     private void shareInviteCode() {
+        if (group == null) {
+            return;   // still loading
+        }
         Intent sendIntent = new Intent(Intent.ACTION_SEND);
         sendIntent.setType("text/plain");
         sendIntent.putExtra(Intent.EXTRA_TEXT,

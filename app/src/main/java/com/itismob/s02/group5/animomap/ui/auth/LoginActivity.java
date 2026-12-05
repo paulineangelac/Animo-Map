@@ -24,9 +24,11 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.itismob.s02.group5.animomap.MainActivity;
 import com.itismob.s02.group5.animomap.R;
-import com.itismob.s02.group5.animomap.data.UserAccounts;
+import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.Session;
+import com.itismob.s02.group5.animomap.data.UserAccount;
+import com.itismob.s02.group5.animomap.data.UserRepository;
 import com.itismob.s02.group5.animomap.ui.groups.GroupsDataSource;
-import com.itismob.s02.group5.animomap.ui.moderation.UserRole;
 
 import java.util.Locale;
 
@@ -59,6 +61,13 @@ public class LoginActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        // Still logged in from last time: go straight to the app
+        if (Session.isLoggedIn(this)) {
+            openMainApp();
+            return;
+        }
+
         // Light status bar icons, since Animo Map always uses a dark background
         EdgeToEdge.enable(this,
                 SystemBarStyle.dark(Color.TRANSPARENT),
@@ -99,9 +108,8 @@ public class LoginActivity extends AppCompatActivity {
     }
 
     /*
-     * LOG IN: checks the email and password, then opens the main app (Map tab).
-     * Prototype: passwords aren't checked yet. Any valid DLSU email logs in, and an email
-     * without an account gets one in the SQLite users table (see UserAccounts).
+     * LOG IN: checks the email and password against the users table, then opens the main app (Map tab).
+     * Demo accounts are listed in README.md (e.g. alex_santos@dlsu.edu.ph / student123).
      */
     private void logIn() {
         String email = etEmail.getText().toString().trim();
@@ -120,16 +128,31 @@ public class LoginActivity extends AppCompatActivity {
             return;
         }
 
-        // Remember if this is the moderator account, so Profile can show the moderator tools
-        UserRole.saveLogin(this, email);
+        // Check the email and password against the users table (in the background)
+        btnLogin.setEnabled(false);
+        UserRepository users = new UserRepository(this);
+        AnimoMapDatabase.runInBackground(() -> {
+            UserAccount account = users.checkLogin(email, password);
+            runOnUiThread(() -> {
+                btnLogin.setEnabled(true);
+                if (account == null) {
+                    showError(etPassword, "Wrong email or password");
+                    return;
+                }
+                // Remember who is logged in. Location sharing starts off for every new login.
+                Session.logIn(this, account);
+                GroupsDataSource.setMySharing(GroupsDataSource.AUDIENCE_OFF, "");
+                openMainApp();
+            });
+        });
+    }
 
-        // Remember which account is logged in, so Groups shows this account's groups
-        UserAccounts.logIn(this, email);
-        // Location sharing belongs to one login session, so a new login starts with it off
-        GroupsDataSource.setMySharing(GroupsDataSource.AUDIENCE_OFF, "");
-
+    /*
+     * Opens the main app (Map tab) and removes Login from the back stack,
+     * so pressing Back in the app won't return here.
+     */
+    private void openMainApp() {
         Intent intent = new Intent(this, MainActivity.class);
-        // Removes Login from the back stack, so pressing Back in the app won't return here
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         startActivity(intent);
         finish();

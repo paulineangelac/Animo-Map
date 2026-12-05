@@ -102,6 +102,24 @@ deleted afterwards) and `RecentPlacesTest`. Known limits: the same place name ca
 twice (no duplicate check at approval yet), and Recent places saved before this change (one shared list)
 are not carried over to accounts.
 
+### Groups, memberships, and invite codes
+
+Stored in `campus_groups` and `group_members` (no schema change, so no version bump). Code:
+`GroupsDataSource` (`ui/groups/`), shown by `GroupsFragment` (My Groups) and `GroupDetailsActivity`.
+
+| Action | Method | SQL | Rules |
+|---|---|---|---|
+| My Groups | `getMyGroups` | `SELECT` groups `JOIN group_members` for the logged-in user, with member counts | Most recently joined first. Empty when logged out. |
+| Group details | `findGroupForMember` | `SELECT` the group and its members (`users` + `profiles` for name, username, photo) | Returns null unless the logged-in user is a member. |
+| Create | `createGroup` | `INSERT` the group, then the creator as `OWNER`, in one transaction | Name 3 to 40 characters and not the same as one of your groups, description up to 120. New 6-character invite code, checked to be unused (and `UNIQUE`). |
+| Join with code | `findByCode`, `joinGroup` | `SELECT` by `invite_code`, then `INSERT` as `MEMBER` | Joining twice adds nothing (checked first, and blocked by the primary key). |
+
+Campus presence (who shares which building) is demo data in memory, not saved. The logged-in
+student's own sharing turns off when they log out.
+
+Tests: `GroupsDataSourceTest` (unit) and `GroupsDatabaseTest` (emulator, uses temporary students
+that are deleted afterwards).
+
 ### Photos
 
 Only the file location is saved in the database. The files are in the app's private storage:
