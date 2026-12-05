@@ -78,18 +78,19 @@ votes because reviews have no votes table.
 
 ### Recently Added, Popular Hotspots, and Recent Places
 
-Shown in the map search panel when the search box is empty, in this order: Recent, Recently added,
-Popular hotspots. The category chips filter all three. Tapping a row selects the place by its ID.
-Code: `PlacePopularityRepository` (SQL), `PlaceRepository` (loads and caches the lists),
-`MapSearchAdapter` (section headings), `MapFragment`.
+Shown in the map search panel when the search box is empty. Recently added is a chip row above the
+list (`MapFragment.showRecentlyAdded()`); the list below has Recent, then Popular hotspots. The
+category chips filter all three. Tapping one selects the place by its ID.
+Code: `PlacePopularityRepository` (hotspot SQL), `PlaceRepository` (loads and caches the lists,
+and runs the Recently added query), `MapSearchAdapter` (section headings), `MapFragment`.
 
 Data flow: `PlaceRepository.loadPlaces()` runs in the background when the map comes back into view.
-It asks `PlacePopularityRepository` for the hotspot IDs and the recently added IDs, flags the hotspot
-places, and caches both lists. A place's flame marker and "Hotspot" label come from that flag.
+It asks `PlacePopularityRepository` for the hotspot IDs, flags the hotspot places, and caches the
+hotspot list. It also reads the newest approved community places for the Recently added row. A place's flame marker and "Hotspot" label come from that flag.
 
 | List | Tables read | Rules |
 |---|---|---|
-| Recently added | `places`, `posts` | `source = COMMUNITY`, `published_at` in the last 30 days, newest first, at most 5. The recommendation must still be `APPROVED` and `PUBLISHED`. Approvals that only link to an existing place add no new place. |
+| Recently added | `places` | `source = COMMUNITY` and `published_at` not null, newest first, at most 5. Approvals that only link to an existing place add no new place. |
 | Popular hotspots | `places`, `reviews`, `post_votes`, `posts` | Last 30 days. 2 points per rating of 4 stars or more, 1 point per upvote on a published post about the place (its `place_id`, or the `approved_place_id` it became). At least 3 points, top 3. Ties go to the higher average rating, then the name. |
 | Recent places | none (SharedPreferences) | The last 6 places the account selected, saved under the key `recent_places_<userId>`. Kept separate from Recently added. |
 

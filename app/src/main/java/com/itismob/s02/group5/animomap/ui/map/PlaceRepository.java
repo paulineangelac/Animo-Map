@@ -4,6 +4,7 @@ import android.content.Context;
 import android.database.Cursor;
 
 import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.PlacesTable;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -26,6 +27,15 @@ public class PlaceRepository {
             + "p.description FROM places p "
             + "LEFT JOIN places parent ON parent._id = p.parent_place_id "
             + "ORDER BY p.rowid";
+
+    // How many places the Recently Added row shows.
+    private static final int RECENTLY_ADDED_LIMIT = 5;
+
+    // Recently Added: community places a moderator approved, newest first, by the date they went
+    // on the map. Pending recommendations never show here: their place row only exists once approved.
+    private static final String SELECT_RECENTLY_ADDED = "SELECT _id FROM places "
+            + "WHERE source = ? AND published_at IS NOT NULL "
+            + "ORDER BY published_at DESC LIMIT " + RECENTLY_ADDED_LIMIT;
 
     // The places from the last loadPlaces(). Empty until the first load finishes.
     // "volatile" makes a list saved on the background thread visible to the main thread right away.
@@ -69,10 +79,27 @@ public class PlaceRepository {
             }
         }
         cachedHotspots = Collections.unmodifiableList(placesInOrder(places, hotspotIds));
-        cachedRecentlyAdded = Collections.unmodifiableList(
-                placesInOrder(places, popularity.loadRecentlyAddedIds()));
         cachedPlaces = Collections.unmodifiableList(places);
+        cachedRecentlyAdded = loadRecentlyAdded(places);
         return cachedPlaces;
+    }
+
+    /*
+     * RECENTLY ADDED: reads the IDs of the newest approved community places, then picks those
+     * places out of the list that was just loaded, keeping the newest-first order.
+     */
+    private List<MapPlace> loadRecentlyAdded(List<MapPlace> places) {
+        List<MapPlace> recentlyAdded = new ArrayList<>();
+        try (Cursor cursor = database.getReadableDatabase().rawQuery(SELECT_RECENTLY_ADDED,
+                new String[]{PlacesTable.SOURCE_COMMUNITY})) {
+            while (cursor.moveToNext()) {
+                MapPlace place = findIn(places, cursor.getString(0));
+                if (place != null) {
+                    recentlyAdded.add(place);
+                }
+            }
+        }
+        return Collections.unmodifiableList(recentlyAdded);
     }
 
     /** The places from the last loadPlaces(), or an empty list if they haven't loaded yet. */
@@ -92,10 +119,15 @@ public class PlaceRepository {
 
     /** The loaded place with this ID, or null if there is none (or places haven't loaded yet). */
     public static MapPlace findPlace(String id) {
+        return findIn(cachedPlaces, id);
+    }
+
+    /** The place with this ID in the given list, or null if it isn't there. */
+    private static MapPlace findIn(List<MapPlace> places, String id) {
         if (id == null) {
             return null;
         }
-        for (MapPlace place : cachedPlaces) {
+        for (MapPlace place : places) {
             if (place.getId().equals(id)) {
                 return place;
             }

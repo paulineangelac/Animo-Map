@@ -114,7 +114,10 @@ public class MapFragment extends Fragment {
     private ImageButton clear, closeSearchButton;
     private LinearLayout searchPanel;
     private TextView searchPrompt, searchHeading, searchEmpty;
+    private View recentlyAddedSection;
+    private ChipGroup recentlyAddedGroup;
     private MapSearchAdapter searchAdapter;
+    // Recently Added: newly approved community places, shown above Recently searched
     private RecentPlaces recentPlaces = new RecentPlaces();
     private boolean suppressSearchChange;
     private OnBackPressedCallback searchBackCallback;
@@ -171,6 +174,8 @@ public class MapFragment extends Fragment {
         searchPanel = view.findViewById(R.id.map_search_panel);
         searchHeading = view.findViewById(R.id.tv_map_search_results_heading);
         searchEmpty = view.findViewById(R.id.tv_map_search_empty);
+        recentlyAddedSection = view.findViewById(R.id.map_recently_added_section);
+        recentlyAddedGroup = view.findViewById(R.id.map_recently_added_group);
         title = view.findViewById(R.id.tv_map_place_name);
         ViewCompat.setAccessibilityHeading(title, true);
         subtitle = view.findViewById(R.id.tv_map_place_subtitle);
@@ -878,6 +883,7 @@ public class MapFragment extends Fragment {
     private void updateSearchResults(String query) {
         if (query.isEmpty()) {
             showSearchSections();
+            showRecentlyAdded(true);
             return;
         }
         List<MapPlace> matches = new ArrayList<>();
@@ -892,31 +898,49 @@ public class MapFragment extends Fragment {
         searchAdapter.setPlaces(matches, false);
         searchEmpty.setText(R.string.map_search_empty);
         searchEmpty.setVisibility(matches.isEmpty() ? View.VISIBLE : View.GONE);
+        showRecentlyAdded(false);
     }
     /**
-     * The search panel with an empty search box: the student's recent places, the newly approved
-     * places, and the popular hotspots. The three lists are separate. The category chips apply to all.
+     * RECENTLY ADDED: places students recommended that a moderator approved, newest first.
+     * Shown only while the search box is empty, and it follows the selected filter chip.
+     * Tapping one opens it on the map with its marker and details, like a search result.
+     */
+    private void showRecentlyAdded(boolean show) {
+        recentlyAddedGroup.removeAllViews();
+        if (show) {
+            for (MapPlace place : PlaceRepository.getRecentlyAdded()) {
+                if (category != null && place.getCategory() != category) { continue; }
+                Chip chip = (Chip) getLayoutInflater().inflate(R.layout.chip_map_recently_added,
+                        recentlyAddedGroup, false);
+                chip.setText(place.getName());
+                chip.setChipIconResource(MapPlace.glyphRes(place));
+                chip.setContentDescription(getString(R.string.map_recently_added_description, place.getName()));
+                chip.setOnClickListener(v -> select(place, true));
+                recentlyAddedGroup.addView(chip);
+            }
+        }
+        recentlyAddedSection.setVisibility(recentlyAddedGroup.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+    }
+    /**
+     * The search panel with an empty search box: the student's recent places and the popular
+     * hotspots. Recently added places have their own chip row. The lists are separate. The category chips apply to all.
      */
     private void showSearchSections() {
         List<MapPlace> recent = new ArrayList<>(recentPlaces.getPlaces());
-        List<MapPlace> added = new ArrayList<>(PlaceRepository.getRecentlyAdded());
         List<MapPlace> hotspots = new ArrayList<>(PlaceRepository.getHotspots());
         removeOtherCategories(recent);
-        removeOtherCategories(added);
         removeOtherCategories(hotspots);
 
         searchAdapter.clearSections();
         searchAdapter.addSection(getString(R.string.map_search_recent_heading), recent,
                 MapSearchAdapter.Kind.RECENT);
-        searchAdapter.addSection(getString(R.string.map_search_recently_added_heading), added,
-                MapSearchAdapter.Kind.RESULT);
         searchAdapter.addSection(getString(R.string.map_search_hotspots_heading), hotspots,
                 MapSearchAdapter.Kind.HOTSPOT);
         searchAdapter.showSections();
 
         searchHeading.setVisibility(View.GONE);   // every section has its own heading
         searchEmpty.setText(R.string.map_search_no_recent);
-        searchEmpty.setVisibility(recent.isEmpty() && added.isEmpty() && hotspots.isEmpty()
+        searchEmpty.setVisibility(recent.isEmpty() && hotspots.isEmpty()
                 ? View.VISIBLE : View.GONE);
     }
     /** Keeps only the places of the selected category chip. All places stay when "All" is selected. */

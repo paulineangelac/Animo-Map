@@ -42,6 +42,8 @@
     <string name="map_search_hotspots_heading">Popular hotspots</string>
     <string name="map_search_empty">No matching places found. Try a building name or a different filter.</string>
     <string name="map_search_no_recent">No recent, new, or popular places to show. Try a building name or room number.</string>
+    <string name="map_recently_added_heading">Recently added</string>
+    <string name="map_recently_added_description">Recently added: %1$s</string>
     <string name="map_close_search">Close search</string>
     <string name="map_voice_search_description">Voice search</string>
     <string name="map_recent_place_description">Recently searched</string>
