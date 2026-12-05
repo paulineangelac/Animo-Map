@@ -331,8 +331,7 @@ public class ModerationRepository {
     }
 
     /*
-     * Saves the moderator's decision on a recommendation, only if it's still pending.
-     * Returns false if someone already approved or rejected it.
+     * Saves the decision only while the recommendation is published and pending.
      */
     private boolean markReviewed(SQLiteDatabase db, long postId, long moderatorId,
                                  String status, String approvedPlaceId) {
@@ -343,9 +342,10 @@ public class ModerationRepository {
         post.put(PostsTable.COLUMN_MAP_REVIEWED_AT, System.currentTimeMillis());
         return db.update(PostsTable.TABLE_NAME, post,
                 PostsTable.COLUMN_ID + " = ? AND " + PostsTable.COLUMN_POST_TYPE + " = ? AND "
-                        + PostsTable.COLUMN_MAP_STATUS + " = ?",
+                        + PostsTable.COLUMN_MAP_STATUS + " = ? AND "
+                        + PostsTable.COLUMN_PUBLICATION_STATUS + " = ?",
                 new String[]{String.valueOf(postId), PostsTable.TYPE_PLACE_RECOMMENDATION,
-                        PostsTable.STATUS_PENDING}) == 1;
+                        PostsTable.STATUS_PENDING, PostsTable.PUBLICATION_PUBLISHED}) == 1;
     }
 
     // Checks the account's role in the database, not just the screen, before any decision

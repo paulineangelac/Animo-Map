@@ -1,21 +1,24 @@
 package com.itismob.s02.group5.animomap.ui.profile;
 
+import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.text.format.DateUtils;
 
 import com.itismob.s02.group5.animomap.R;
 import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.CommentsTable;
 import com.itismob.s02.group5.animomap.data.PostsTable;
 import com.itismob.s02.group5.animomap.data.SavedPostsTable;
 import com.itismob.s02.group5.animomap.ui.map.MapPlace;
+import com.itismob.s02.group5.animomap.ui.map.PlaceReviewRepository;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Loads a student's posts and reviews from the database for Profile and other students' profiles.
- * Posts removed by a moderator are never loaded.
+ * Removed posts are never loaded.
  * Call these methods inside AnimoMapDatabase.runInBackground(...), never on the main thread.
  */
 public class ContributionsRepository {
@@ -35,6 +38,48 @@ public class ContributionsRepository {
      */
     public List<MyPost> loadMyPosts(long userId) {
         return loadPosts("p.author_id = ?", String.valueOf(userId), true);
+    }
+
+    /** Hides a published post only for its author, keeping any reports available to moderators. */
+    public boolean deleteOwnPost(long postId, long userId) {
+        if (postId <= 0 || userId <= 0) return false;
+
+        ContentValues values = new ContentValues();
+        values.put(PostsTable.COLUMN_PUBLICATION_STATUS, PostsTable.PUBLICATION_REMOVED);
+        return database.getWritableDatabase().update(PostsTable.TABLE_NAME, values,
+                PostsTable.COLUMN_ID + " = ? AND " + PostsTable.COLUMN_AUTHOR_ID + " = ? AND "
+                        + PostsTable.COLUMN_PUBLICATION_STATUS + " = ?",
+                new String[]{String.valueOf(postId), String.valueOf(userId),
+                        PostsTable.PUBLICATION_PUBLISHED}) == 1;
+    }
+
+    /** Deletes only the author's comment and keeps the parent post. */
+    public boolean deleteOwnComment(long commentId, long userId) {
+        if (commentId <= 0 || userId <= 0) return false;
+        return database.getWritableDatabase().delete(CommentsTable.TABLE_NAME,
+                CommentsTable.COLUMN_ID + " = ? AND " + CommentsTable.COLUMN_AUTHOR_ID + " = ?",
+                new String[]{String.valueOf(commentId), String.valueOf(userId)}) == 1;
+    }
+
+    /** Comments on published posts, with the parent post summary for Profile. */
+    List<MyComment> loadMyComments(long userId) {
+        String sql = "SELECT c._id, c.post_id, c.content, c.created_at, "
+                + "CASE WHEN p.title = '' THEN p.description ELSE p.title END "
+                + "FROM comments c JOIN posts p ON p._id = c.post_id "
+                + "WHERE c.author_id = ? AND p.publication_status = ? "
+                + "ORDER BY c.created_at DESC, c._id DESC";
+        List<MyComment> comments = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        try (Cursor cursor = database.getReadableDatabase().rawQuery(sql,
+                new String[]{String.valueOf(userId), PostsTable.PUBLICATION_PUBLISHED})) {
+            while (cursor.moveToNext()) {
+                String postedAgo = DateUtils.getRelativeTimeSpanString(
+                        cursor.getLong(3), now, DateUtils.MINUTE_IN_MILLIS).toString();
+                comments.add(new MyComment(cursor.getLong(0), cursor.getLong(1),
+                        cursor.getString(2), cursor.getString(4), postedAgo));
+            }
+        }
+        return comments;
     }
 
     /** Private bookmarks use the current account, newest save first. */
@@ -62,19 +107,22 @@ public class ContributionsRepository {
      * MY REVIEWS: the logged-in student's place reviews, most recently written or edited first.
      */
     public List<MyReview> loadMyReviews(long userId) {
-        String sql = "SELECT place.name, place.category, r.rating, r.comment "
+        String sql = "SELECT place.name, place.category, r.rating, r.comment, r.place_id "
                 + "FROM reviews r JOIN places place ON place._id = r.place_id "
                 + "WHERE r.user_id = ? ORDER BY COALESCE(r.updated_at, r.created_at) DESC, r._id DESC";
 
         List<MyReview> reviews = new ArrayList<>();
         try (Cursor cursor = database.getReadableDatabase().rawQuery(sql, new String[]{String.valueOf(userId)})) {
             while (cursor.moveToNext()) {
+                String comment = cursor.getString(3);
+                if (!PlaceReviewRepository.hasReviewContent(comment)) continue;
                 MapPlace.Category category = MapPlace.Category.valueOf(cursor.getString(1));
                 reviews.add(new MyReview(
+                        cursor.getString(4),
                         cursor.getString(0),
                         context.getString(MapPlace.categoryLabelRes(category)),   // e.g. "Study area"
                         cursor.getInt(2),
-                        cursor.getString(3)));
+                        comment));
             }
         }
         return reviews;

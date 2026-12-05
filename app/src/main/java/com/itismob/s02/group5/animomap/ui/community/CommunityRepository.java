@@ -141,7 +141,7 @@ final class CommunityRepository {
     }
 
     List<CommunityComment> loadComments(long postId) {
-        String sql = "SELECT u._id, u.full_name, u.username, profile.photo_uri, c.content, c.created_at "
+        String sql = "SELECT u._id, u.full_name, u.username, profile.photo_uri, c.content, c.created_at, c._id "
                 + "FROM comments c JOIN users u ON u._id = c.author_id "
                 + "LEFT JOIN profiles profile ON profile.user_id = u._id "
                 + "WHERE c.post_id = ? ORDER BY c.created_at DESC, c._id DESC";
@@ -150,7 +150,7 @@ final class CommunityRepository {
                 new String[]{String.valueOf(postId)})) {
             while (row.moveToNext()) {
                 String name = row.getString(1);
-                comments.add(new CommunityComment(row.getLong(0), name, row.getString(2),
+                comments.add(new CommunityComment(row.getLong(6), row.getLong(0), name, row.getString(2),
                         row.getString(3), row.getString(4), row.getLong(5)));
             }
         }

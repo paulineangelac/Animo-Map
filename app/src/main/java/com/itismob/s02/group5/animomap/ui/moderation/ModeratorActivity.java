@@ -117,7 +117,7 @@ public class ModeratorActivity extends AppCompatActivity {
             @Override
             public void onKeep(ReportedPost report) {
                 runDecision(() -> moderation.keepPost(report.getPostId(), moderatorId),
-                        "Report closed. The post stays up.");
+                        "Report closed.");
             }
 
             @Override

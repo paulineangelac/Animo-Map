@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="contribution_comment_more">More comment options</string>
+    <string name="contribution_delete_comment">Delete comment</string>
+    <string name="contribution_delete_comment_title">Delete this comment?</string>
+    <string name="contribution_delete_comment_message">Your comment will be removed from this post.</string>
+    <string name="contribution_comment_deleted">Comment deleted.</string>
+    <string name="contribution_comment_delete_failed">Could not delete this comment.</string>
     <string name="community_details_title">Post Details</string>
     <string name="community_details_missing">This post is no longer available.</string>
     <string name="community_author_with_username">%1$s · %2$s</string>

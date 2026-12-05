@@ -22,14 +22,21 @@ public class MyPostAdapter extends RecyclerView.Adapter<MyPostAdapter.PostViewHo
 
     private final List<MyPost> posts;
     private final LongConsumer onPostSelected;
+    private final LongConsumer onPostDeleteRequested;
 
     public MyPostAdapter(List<MyPost> posts) {
         this(posts, null);
     }
 
     MyPostAdapter(List<MyPost> posts, LongConsumer onPostSelected) {
+        this(posts, onPostSelected, null);
+    }
+
+    MyPostAdapter(List<MyPost> posts, LongConsumer onPostSelected,
+                  LongConsumer onPostDeleteRequested) {
         this.posts = posts;
         this.onPostSelected = onPostSelected;
+        this.onPostDeleteRequested = onPostDeleteRequested;
     }
 
     @NonNull
@@ -51,6 +58,10 @@ public class MyPostAdapter extends RecyclerView.Adapter<MyPostAdapter.PostViewHo
         if (onPostSelected != null) {
             holder.itemView.setOnClickListener(view -> onPostSelected.accept(post.getId()));
         }
+        holder.more.setVisibility(onPostDeleteRequested == null ? View.GONE : View.VISIBLE);
+        holder.more.setOnClickListener(onPostDeleteRequested == null ? null
+                : view -> ContributionActions.showDeleteMenu(view, R.string.profile_delete_post,
+                        () -> onPostDeleteRequested.accept(post.getId())));
     }
 
     @Override
@@ -97,12 +108,14 @@ public class MyPostAdapter extends RecyclerView.Adapter<MyPostAdapter.PostViewHo
 
     static class PostViewHolder extends RecyclerView.ViewHolder {
         final TextView tvPostTitle, tvPostMeta, tvPostStatus;
+        final View more;
 
         PostViewHolder(@NonNull View itemView) {
             super(itemView);
             tvPostTitle = itemView.findViewById(R.id.tvPostTitle);
             tvPostMeta = itemView.findViewById(R.id.tvPostMeta);
             tvPostStatus = itemView.findViewById(R.id.tvPostStatus);
+            more = itemView.findViewById(R.id.my_post_more);
         }
     }
 }

@@ -27,6 +27,16 @@
 
     <!-- My contributions -->
     <string name="profile_posts_count">Posts (%1$d)</string>
+    <string name="profile_delete_post">Delete post</string>
+    <string name="profile_delete_post_title">Delete this post?</string>
+    <string name="profile_delete_post_message">Your post will be removed from Community and profiles.</string>
+    <string name="profile_post_deleted">Post deleted.</string>
+    <string name="profile_post_delete_failed">Could not delete this post.</string>
+    <string name="profile_comments_heading">My Comments</string>
+    <string name="profile_comments_count">My Comments (%1$d)</string>
+    <string name="profile_comments_empty">No comments yet.</string>
+    <string name="profile_comment_post">On %1$s · %2$s</string>
+    <string name="profile_review_place_unavailable">This place is no longer available.</string>
     <string name="profile_reviews_count">Reviews (%1$d)</string>
     <string name="my_item_meta">%1$s · %2$s</string>
     <string name="status_pending">Pending review</string>

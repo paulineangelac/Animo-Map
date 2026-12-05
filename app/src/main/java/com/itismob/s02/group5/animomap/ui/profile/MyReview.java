@@ -5,16 +5,22 @@ package com.itismob.s02.group5.animomap.ui.profile;
  */
 public class MyReview {
 
+    private final String placeId;
     private final String placeName;
     private final String placeType;
     private final int rating;          // 1 to 5 stars
     private final String comment;
 
-    public MyReview(String placeName, String placeType, int rating, String comment) {
+    public MyReview(String placeId, String placeName, String placeType, int rating, String comment) {
+        this.placeId = placeId;
         this.placeName = placeName;
         this.placeType = placeType;
         this.rating = rating;
         this.comment = comment;
+    }
+
+    public String getPlaceId() {
+        return placeId;
     }
 
     public String getPlaceName() {

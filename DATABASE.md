@@ -39,13 +39,32 @@ Each post has two separate statuses:
 
 - `publication_status`: whether it shows in the feed.
   - `PUBLISHED`: visible. Every new post is published right away, including New Place Recommendations.
-  - `REMOVED`: removed by a moderator after a report. Never show it in the feed, on profiles, or through old links.
+  - `REMOVED`: deleted by the author or removed by a moderator after a report. The feed, profiles, saved posts, and post links hide it.
 - `map_status`: only for New Place Recommendations. Other posts stay `NONE`. This decides whether
   the place goes on the map, not whether the post shows in the feed.
   - `PENDING`, `APPROVED`, or `REJECTED`, with `map_reviewed_by` and `map_reviewed_at`.
   - When approved, `approved_place_id` is the map place it became (a new `COMMUNITY` place, or an
     existing place). Check that it isn't already `APPROVED` before approving, so the same
     recommendation never creates two map places.
+
+### My Contributions
+
+- **Posts.** Tapping a post opens Post Details. The author's three-dot menu in Profile and Post Details
+  uses the same confirmation and `ContributionsRepository.deleteOwnPost` call on the database executor.
+  The SQLite update matches the post ID and signed-in author ID and changes `PUBLISHED` to `REMOVED`.
+  The post, photos, and reports stay in local storage. Moderators can resolve existing reports. A deleted
+  pending recommendation cannot be approved, and any already approved map place remains available.
+- **Reviews.** Profile reads the signed-in user's written `reviews` joined with `places`. Tapping a
+  review opens the place by ID, expands its reviews, and shows the user's entry in the All Time list.
+- **Comments.** Profile reads the signed-in user's `comments` joined with published `posts`. A row
+  links to Post Details by post ID and scrolls to the comment by comment ID. If the comment disappears
+  before opening, Post Details scrolls to the comments heading. The author's three-dot menu in both
+  screens confirms removal before `deleteOwnComment` deletes the matching comment ID and author ID.
+
+To check deletion, cancel once and confirm once. A cancelled post or comment should remain visible.
+After confirmation, check the originating screen and the other tab. A removed post should also disappear
+from a second account's saved posts and from the author's public profile. A deleted comment should
+disappear from My Comments and its original post while other comments remain visible.
 
 ### Place ratings and reviews
 
