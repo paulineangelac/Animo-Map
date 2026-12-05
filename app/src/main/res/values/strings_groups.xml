@@ -21,7 +21,7 @@
     <string name="groups_updated_just_now">just now</string>
 
     <!-- Choose who can see my location dialog -->
-    <string name="groups_dialog_audience_subtitle">Group members only see your building and when it was last updated.</string>
+    <string name="groups_dialog_audience_subtitle">Group members only see your building and when it was last updated. Sharing turns off when you log out.</string>
     <string name="groups_audience_off">Off (private)</string>
     <string name="groups_audience_all">All my groups</string>
     <string name="groups_audience_one">%1$s only</string>
@@ -45,6 +45,7 @@
     <string name="groups_error_empty_code">Enter an invite code.</string>
     <string name="groups_error_invalid_code">Invite codes have 6 letters or numbers.</string>
     <string name="groups_error_code_not_found">No group uses this code. Check it with the person who invited you.</string>
+    <string name="groups_error_login_required">Log in again to use groups.</string>
     <string name="groups_error_already_member">You\'re already in %1$s.</string>
     <string name="groups_joined_success">You joined %1$s.</string>
 
@@ -65,6 +66,7 @@
     <string name="group_details_sharing_off">You\'re not sharing your location with this group. You can change this on the Groups tab.</string>
     <string name="group_details_members_header">Members (%1$d)</string>
     <string name="group_details_privacy_note">Members only see a campus building and when it was last updated. Exact rooms, floors, routes, and location history are never shown.</string>
+    <string name="group_details_presence_demo">Demo: other members\' campus locations are sample data in this prototype. Live sharing between accounts is coming soon.</string>
 
     <!-- Member rows -->
     <string name="group_member_you">%1$s (You)</string>

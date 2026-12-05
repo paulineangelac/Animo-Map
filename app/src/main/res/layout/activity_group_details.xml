@@ -247,5 +247,14 @@
             android:text="@string/group_details_privacy_note"
             android:textColor="@color/text_secondary"
             android:textSize="11sp" />
+
+        <!-- Campus presence is demo data until live sharing between accounts is built -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/group_details_presence_demo"
+            android:textColor="@color/accent_teal"
+            android:textSize="11sp" />
     </LinearLayout>
 </ScrollView>

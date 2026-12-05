@@ -15,27 +15,22 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.imageview.ShapeableImageView;
 import com.itismob.s02.group5.animomap.R;
 import com.itismob.s02.group5.animomap.ui.profile.OtherProfileActivity;
-import com.itismob.s02.group5.animomap.ui.profile.OtherUser;
-import com.itismob.s02.group5.animomap.ui.profile.OtherUsersDataSource;
-import com.itismob.s02.group5.animomap.ui.profile.UserProfile;
 
 import java.util.List;
 
 /**
- * Shows a group's members in Group Details: profile picture, name, username, and the campus
- * building they share with this group (with when it was last updated).
+ * Shows a group's members in Group Details: profile picture, name, and username from the
+ * users table, and the campus building they share with this group (demo data).
  * Tapping another member opens their public profile.
  */
 public class GroupMemberAdapter extends RecyclerView.Adapter<GroupMemberAdapter.MemberViewHolder> {
 
     private final GroupItem group;
     private final List<GroupMember> members;
-    private final UserProfile myProfile;
 
-    public GroupMemberAdapter(GroupItem group, UserProfile myProfile) {
+    public GroupMemberAdapter(GroupItem group) {
         this.group = group;
         this.members = group.getMembers();
-        this.myProfile = myProfile;
     }
 
     @NonNull
@@ -51,11 +46,30 @@ public class GroupMemberAdapter extends RecyclerView.Adapter<GroupMemberAdapter.
         GroupMember member = members.get(position);
         Context context = holder.itemView.getContext();
 
-        if (member.isMe()) {
-            bindMe(holder, context);
+        // Name, username, and photo come from the member's row in the users table
+        String name = member.getName();
+        holder.tvName.setText(member.isMe() ? context.getString(R.string.group_member_you, name) : name);
+        holder.tvUsername.setText(context.getString(R.string.profile_username_format, member.getUsername()));
+
+        if (TextUtils.isEmpty(member.getPhotoUri())) {
+            showInitials(holder, getInitials(name));
         } else {
-            bindOtherMember(holder, context, member);
+            holder.ivPhoto.setImageURI(null);   // forces a refresh if the photo changed
+            holder.ivPhoto.setImageURI(Uri.parse(member.getPhotoUri()));
+            showPhoto(holder, context, name);
         }
+
+        if (member.isMe()) {
+            // your row: your own profile is on the Profile tab, so it isn't clickable
+            holder.ivChevron.setVisibility(View.GONE);
+            holder.itemView.setOnClickListener(null);
+            holder.itemView.setClickable(false);
+        } else {
+            // other members: tapping opens their public profile
+            holder.ivChevron.setVisibility(View.VISIBLE);
+            holder.itemView.setOnClickListener(v -> OtherProfileActivity.open(context, name));
+        }
+
         bindPresence(holder, context, GroupsDataSource.getPresence(group, member));
     }
 
@@ -64,45 +78,15 @@ public class GroupMemberAdapter extends RecyclerView.Adapter<GroupMemberAdapter.
         return members.size();
     }
 
-    /*
-     * your row: uses your current profile, so edits on the Profile tab show up here.
-     * It isn't clickable, since your own profile is on the Profile tab.
-     */
-    private void bindMe(MemberViewHolder holder, Context context) {
-        holder.tvName.setText(context.getString(R.string.group_member_you, myProfile.getFullName()));
-        holder.tvUsername.setText(context.getString(R.string.profile_username_format, myProfile.getUsername()));
-
-        if (TextUtils.isEmpty(myProfile.getPhotoUri())) {
-            showInitials(holder, myProfile.getInitials());
-        } else {
-            holder.ivPhoto.setImageURI(null);   // forces a refresh if the photo changed
-            holder.ivPhoto.setImageURI(Uri.parse(myProfile.getPhotoUri()));
-            showPhoto(holder, context, myProfile.getFullName());
+    // Example: "Mika S." becomes "MS"
+    private static String getInitials(String name) {
+        StringBuilder initials = new StringBuilder();
+        for (String word : name.trim().split("\\s+")) {
+            if (!word.isEmpty() && initials.length() < 2) {
+                initials.append(Character.toUpperCase(word.charAt(0)));
+            }
         }
-
-        holder.ivChevron.setVisibility(View.GONE);
-        holder.itemView.setOnClickListener(null);
-        holder.itemView.setClickable(false);
-    }
-
-    /*
-     * other members: their public profile picture and username. Tapping opens their profile.
-     */
-    private void bindOtherMember(MemberViewHolder holder, Context context, GroupMember member) {
-        OtherUser user = OtherUsersDataSource.findByName(member.getName());
-
-        holder.tvName.setText(member.getName());
-        holder.tvUsername.setText(context.getString(R.string.profile_username_format, member.getUsername()));
-
-        if (user.getAvatarResId() != 0) {
-            holder.ivPhoto.setImageResource(user.getAvatarResId());
-            showPhoto(holder, context, member.getName());
-        } else {
-            showInitials(holder, user.getInitials());
-        }
-
-        holder.ivChevron.setVisibility(View.VISIBLE);
-        holder.itemView.setOnClickListener(v -> OtherProfileActivity.open(context, member.getName()));
+        return initials.toString();
     }
 
     /*

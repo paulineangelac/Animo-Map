@@ -1,6 +1,5 @@
 package com.itismob.s02.group5.animomap.ui.profile;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -22,11 +21,10 @@ import java.util.List;
 
 import com.google.android.material.imageview.ShapeableImageView;
 import com.itismob.s02.group5.animomap.R;
-import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
-import com.itismob.s02.group5.animomap.data.Session;
+import com.itismob.s02.group5.animomap.data.UserAccounts;
 import com.itismob.s02.group5.animomap.ui.auth.LoginActivity;
-import com.itismob.s02.group5.animomap.ui.community.CommunityPostDetailsActivity;
-import com.itismob.s02.group5.animomap.ui.moderation.ModerationRepository;
+import com.itismob.s02.group5.animomap.ui.groups.GroupsDataSource;
+import com.itismob.s02.group5.animomap.ui.moderation.ModerationDataSource;
 import com.itismob.s02.group5.animomap.ui.moderation.ModeratorActivity;
 import com.itismob.s02.group5.animomap.ui.moderation.UserRole;
 
@@ -38,8 +36,7 @@ public class ProfileFragment extends Fragment {
     private TextView tvProfileInitials, tvProfileName, tvProfileUsername, tvProfileBio, tvProfileDetails;
     private Button btnEditProfile, btnLogout;
     private TextView tvPostsHeading, tvReviewsHeading;
-    private RecyclerView rvMyPosts, rvMyReviews, rvSavedPosts;
-    private View savedPostsEmpty;
+    private RecyclerView rvMyPosts, rvMyReviews;
     private View cardModeratorTools;
     private TextView tvModeratorSummary;
     private Button btnOpenModeratorTools;
@@ -68,8 +65,6 @@ public class ProfileFragment extends Fragment {
         tvReviewsHeading = view.findViewById(R.id.tvReviewsHeading);
         rvMyPosts = view.findViewById(R.id.rvMyPosts);
         rvMyReviews = view.findViewById(R.id.rvMyReviews);
-        rvSavedPosts = view.findViewById(R.id.rvSavedPosts);
-        savedPostsEmpty = view.findViewById(R.id.savedPostsEmpty);
         cardModeratorTools = view.findViewById(R.id.cardModeratorTools);
         tvModeratorSummary = view.findViewById(R.id.tvModeratorSummary);
         btnOpenModeratorTools = view.findViewById(R.id.btnOpenModeratorTools);
@@ -81,25 +76,16 @@ public class ProfileFragment extends Fragment {
         btnOpenModeratorTools.setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), ModeratorActivity.class)));
 
-        // Lists for My Contributions (filled in onResume)
-        rvMyPosts.setLayoutManager(new LinearLayoutManager(requireContext()));
-        rvMyReviews.setLayoutManager(new LinearLayoutManager(requireContext()));
-        rvSavedPosts.setLayoutManager(new LinearLayoutManager(requireContext()));
+        // Lists of the student's posts and reviews
+        showMyContributions();
     }
 
     @Override
     public void onResume() {
         super.onResume();
-        // Runs every time Profile comes back into view, so edits and moderator decisions show up
+        // Runs every time Profile comes back into view, so changes saved in Edit Profile show up
         showProfile();
         showModeratorTools();
-        showMyContributions();
-    }
-
-    @Override
-    public void onHiddenChanged(boolean hidden) {
-        super.onHiddenChanged(hidden);
-        if (!hidden && isResumed() && getView() != null) showMyContributions();
     }
 
     /*
@@ -110,49 +96,18 @@ public class ProfileFragment extends Fragment {
             cardModeratorTools.setVisibility(View.GONE);
             return;
         }
-        // Count what's waiting in the database, in the background
-        ModerationRepository moderation = new ModerationRepository(requireContext());
-        AnimoMapDatabase.runInBackground(() -> {
-            int recommendations = moderation.countPendingRecommendations();
-            int reportedPosts = moderation.countOpenReportedPosts();
-            if (getActivity() == null) {
-                return;
-            }
-            getActivity().runOnUiThread(() -> {
-                if (isAdded()) {
-                    tvModeratorSummary.setText(getString(R.string.moderator_card_summary,
-                            recommendations, reportedPosts));
-                    cardModeratorTools.setVisibility(View.VISIBLE);
-                }
-            });
-        });
+        tvModeratorSummary.setText(getString(R.string.moderator_card_summary,
+                ModerationDataSource.countPendingRecommendations(),
+                ModerationDataSource.countOpenReports()));
+        cardModeratorTools.setVisibility(View.VISIBLE);
     }
 
     /*
-     * SHOW PROFILE: loads the logged-in student's profile from the database in the background,
-     * then fills the profile card.
+     * SHOW PROFILE: fills the profile card with the saved details.
      */
     private void showProfile() {
-        long userId = Session.getCurrentUserId(requireContext());
-        ProfileRepository profiles = new ProfileRepository(requireContext());
+        UserProfile profile = UserProfile.load(requireContext());
 
-        AnimoMapDatabase.runInBackground(() -> {
-            UserProfile profile = profiles.loadProfile(userId);
-            if (profile == null || getActivity() == null) {
-                return;
-            }
-            getActivity().runOnUiThread(() -> {
-                if (isAdded()) {   // the screen may have closed while loading
-                    fillProfileCard(profile);
-                }
-            });
-        });
-    }
-
-    /*
-     * FILL PROFILE CARD: shows the profile's details. Only the owner sees their ID number here.
-     */
-    private void fillProfileCard(UserProfile profile) {
         tvProfileName.setText(profile.getFullName());
         tvProfileUsername.setText(getString(R.string.profile_username_format, profile.getUsername()));
 
@@ -177,32 +132,20 @@ public class ProfileFragment extends Fragment {
     }
 
     /*
-     * MY CONTRIBUTIONS: loads the student's posts (with their real map status) and place reviews
-     * from the database in the background, then shows them.
+     * MY CONTRIBUTIONS: lists the student's posts (with review status) and place reviews.
+     * Prototype: sample data from MyContributionsDataSource.
      */
     private void showMyContributions() {
-        View requestedView = getView();
-        if (requestedView == null) return;
-        Activity activity = requireActivity();
-        long userId = Session.getCurrentUserId(activity);
-        ContributionsRepository contributions = new ContributionsRepository(activity);
+        List<MyPost> posts = MyContributionsDataSource.getMyPosts();
+        List<MyReview> reviews = MyContributionsDataSource.getMyReviews();
 
-        AnimoMapDatabase.runInBackground(() -> {
-            List<MyPost> posts = contributions.loadMyPosts(userId);
-            List<MyReview> reviews = contributions.loadMyReviews(userId);
-            List<MyPost> savedPosts = contributions.loadSavedPosts(userId);
-            activity.runOnUiThread(() -> {
-                if (getView() != requestedView || Session.getCurrentUserId(activity) != userId) return;
-                tvPostsHeading.setText(getString(R.string.profile_posts_count, posts.size()));
-                rvMyPosts.setAdapter(new MyPostAdapter(posts));
+        tvPostsHeading.setText(getString(R.string.profile_posts_count, posts.size()));
+        rvMyPosts.setLayoutManager(new LinearLayoutManager(requireContext()));
+        rvMyPosts.setAdapter(new MyPostAdapter(posts));
 
-                tvReviewsHeading.setText(getString(R.string.profile_reviews_count, reviews.size()));
-                rvMyReviews.setAdapter(new MyReviewAdapter(reviews));
-                rvSavedPosts.setAdapter(new MyPostAdapter(savedPosts,
-                        postId -> CommunityPostDetailsActivity.open(activity, postId)));
-                savedPostsEmpty.setVisibility(savedPosts.isEmpty() ? View.VISIBLE : View.GONE);
-            });
-        });
+        tvReviewsHeading.setText(getString(R.string.profile_reviews_count, reviews.size()));
+        rvMyReviews.setLayoutManager(new LinearLayoutManager(requireContext()));
+        rvMyReviews.setAdapter(new MyReviewAdapter(reviews));
     }
 
     /*
@@ -220,11 +163,11 @@ public class ProfileFragment extends Fragment {
     /*
      * Opens the Login screen and clears every screen behind it,
      * so pressing Back after logging out can't return to the app.
-     * Ends the session first, so the next person can log in with their own account.
+     * The account and its groups stay saved; only "who is logged in" is cleared.
      */
     private void logOut() {
-        Session.logOut(requireContext());
-
+        UserAccounts.logOut(requireContext());
+        GroupsDataSource.setMySharing(GroupsDataSource.AUDIENCE_OFF, "");
         Intent intent = new Intent(requireContext(), LoginActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         startActivity(intent);

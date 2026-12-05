@@ -22,7 +22,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.itismob.s02.group5.animomap.R;
-import com.itismob.s02.group5.animomap.ui.profile.UserProfile;
+import com.itismob.s02.group5.animomap.data.UserAccounts;
 
 import java.util.Locale;
 
@@ -41,10 +41,10 @@ public class GroupDetailsActivity extends AppCompatActivity {
     private TextView tvGroupInviteCode, tvGroupSharingStatus, tvGroupMembersHeader;
     private RecyclerView rvGroupMembers;
 
-    private String groupId;
+    private long groupId;
     private GroupItem group;
 
-    public static void open(Context context, String groupId) {
+    public static void open(Context context, long groupId) {
         Intent intent = new Intent(context, GroupDetailsActivity.class);
         intent.putExtra(EXTRA_GROUP_ID, groupId);
         context.startActivity(intent);
@@ -85,10 +85,11 @@ public class GroupDetailsActivity extends AppCompatActivity {
         findViewById(R.id.btnCopyInviteCode).setOnClickListener(v -> copyInviteCode());
         findViewById(R.id.btnShareInviteCode).setOnClickListener(v -> shareInviteCode());
 
-        // Which group to show. Only members can open it.
-        groupId = getIntent().getStringExtra(EXTRA_GROUP_ID);
-        group = groupId == null ? null : GroupsDataSource.findById(groupId);
-        if (group == null || !group.hasMe()) {
+        // Which group to show. findGroupForMember returns null unless the logged-in account
+        // is a member, so non-members can't see the details or the member list.
+        groupId = getIntent().getLongExtra(EXTRA_GROUP_ID, -1);
+        group = GroupsDataSource.findGroupForMember(this, groupId);
+        if (group == null) {
             Toast.makeText(this, R.string.group_details_not_found, Toast.LENGTH_SHORT).show();
             finish();
         }
@@ -101,9 +102,18 @@ public class GroupDetailsActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (group != null) {
-            showGroup();
+        if (group == null) {
+            return;
         }
+        // Reload from SQLite, so new members and profile changes show, and access is checked again
+        // (for example, after logging in as another account)
+        group = GroupsDataSource.findGroupForMember(this, groupId);
+        if (group == null) {
+            Toast.makeText(this, R.string.group_details_not_found, Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
+        showGroup();
     }
 
     private void showGroup() {
@@ -114,10 +124,10 @@ public class GroupDetailsActivity extends AppCompatActivity {
         // Example: "4 members · Created by Mika S."
         String memberCount = getResources().getQuantityString(
                 R.plurals.groups_member_count, group.getMemberCount(), group.getMemberCount());
-        if (group.getCreatedBy().isEmpty()) {
+        if (group.getCreatedById() == UserAccounts.getCurrentUserId(this)) {
             tvGroupMeta.setText(getString(R.string.group_details_meta_by_you, memberCount));
         } else {
-            tvGroupMeta.setText(getString(R.string.group_details_meta_by_other, memberCount, group.getCreatedBy()));
+            tvGroupMeta.setText(getString(R.string.group_details_meta_by_other, memberCount, group.getCreatedByName()));
         }
 
         // Description is optional
@@ -137,7 +147,7 @@ public class GroupDetailsActivity extends AppCompatActivity {
         }
 
         tvGroupMembersHeader.setText(getString(R.string.group_details_members_header, group.getMemberCount()));
-        rvGroupMembers.setAdapter(new GroupMemberAdapter(group, UserProfile.load(this)));
+        rvGroupMembers.setAdapter(new GroupMemberAdapter(group));
     }
 
     // Puts the invite code on the clipboard so it can be pasted into a chat

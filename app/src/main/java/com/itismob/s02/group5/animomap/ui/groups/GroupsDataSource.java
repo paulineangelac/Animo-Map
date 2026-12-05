@@ -1,32 +1,42 @@
 package com.itismob.s02.group5.animomap.ui.groups;
 
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
 
 import com.itismob.s02.group5.animomap.R;
+import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.UserAccounts;
 import com.itismob.s02.group5.animomap.ui.map.CampusMapData;
 import com.itismob.s02.group5.animomap.ui.map.MapPlace;
 import com.itismob.s02.group5.animomap.ui.map.PlaceRepository;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
+import java.util.function.Predicate;
 
 /**
- * Sample groups and campus presence for the prototype.
- * Everything lives in memory only (reset when the app closes). Firebase will store real groups
- * and presence across devices in MCO3, so the screens only talk to the methods of this class.
+ * Groups, memberships, and invite codes, saved in SQLite (see AnimoMapDatabase).
  *
- * Sample invite codes for groups the student hasn't joined yet (for testing "Join with code"):
- *   THS2BD  -> Thesis Buddies
- *   GREEN5  -> Archers Watch Party
+ * - Every group remembers the account that created it.
+ * - Memberships are saved per account, so they stay after closing the app or switching accounts.
+ * - Only members can load a group's details and member list.
+ *
+ * Campus presence (who is sharing which building) is NOT saved: it's demo data kept in memory.
+ * The sample students always "share" a building, and the logged-in student's own sharing
+ * resets on log out or when the app closes.
+ *
+ * Sample invite codes (a new account starts with no groups):
+ *   CCS4FR, BTW8CL, STD3SQ, THS2BD, GREEN5
  */
 public final class GroupsDataSource {
 
     // Rules for names and invite codes
-
     public static final int NAME_MIN_LENGTH = 3;
     public static final int NAME_MAX_LENGTH = 40;
     public static final int DESCRIPTION_MAX_LENGTH = 120;
@@ -35,20 +45,42 @@ public final class GroupsDataSource {
     static final String CODE_CHARACTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
     // Who the student shares their building with
-
     public static final String AUDIENCE_OFF = "off";
     public static final String AUDIENCE_ALL = "all";
-    // Any other audience value is the id of one group.
+    // Any other audience value is the id of one group, as text.
 
-    // Every sample group, including ones the student can join with a code -w-
-    private static final List<GroupItem> GROUPS = createSampleGroups();
+    // ---------- SQL ----------
 
-    // The student's own sharing. Memory only, so it is reset when the app closes~
+    // Group details, the creator's name, and how many members it has
+    private static final String SELECT_GROUP =
+            "SELECT g.id, g.name, g.description, g.invite_code, g.created_by, u.full_name, g.created_at, "
+                    + "(SELECT COUNT(*) FROM group_members c WHERE c.group_id = g.id) AS member_count "
+                    + "FROM campus_groups g "
+                    + "LEFT JOIN users u ON u.id = g.created_by ";
+
+    // My Groups: only groups the user is a member of, most recently joined first
+    static final String SQL_MY_GROUPS = SELECT_GROUP
+            + "JOIN group_members m ON m.group_id = g.id AND m.user_id = ? "
+            + "ORDER BY m.joined_at DESC";
+
+    static final String SQL_GROUP_BY_ID = SELECT_GROUP + "WHERE g.id = ?";
+    static final String SQL_GROUP_BY_CODE = SELECT_GROUP + "WHERE g.invite_code = ?";
+
+    static final String SQL_MEMBERS =
+            "SELECT u.id, u.full_name, u.username, u.photo_uri "
+                    + "FROM group_members m JOIN users u ON u.id = m.user_id "
+                    + "WHERE m.group_id = ? ORDER BY m.joined_at ASC";
+
+    static final String SQL_IS_MEMBER = "SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?";
+    static final String SQL_CODE_EXISTS = "SELECT 1 FROM campus_groups WHERE invite_code = ?";
+
+    // ---------- Presence (memory only) ----------
+
     private static String myAudience = AUDIENCE_OFF;
     private static String myBuildingName = "";
     private static long myUpdatedAtMillis = 0;
 
-    // Sample presence for other students, as if they shared their building a few minutes ago -w-
+    // Sample presence for other students, as if they shared their building a few minutes ago
     private static final Map<String, CampusPresence> SAMPLE_PRESENCE = createSamplePresence();
 
     private static final Random RANDOM = new Random();
@@ -56,75 +88,120 @@ public final class GroupsDataSource {
     private GroupsDataSource() {
     }
 
-    // reading groups
+    // =====================================================================
+    // Reading groups
+    // =====================================================================
 
-    /** The groups the logged-in student is in, most recently created or joined first. */
-    public static List<GroupItem> getMyGroups() {
-        List<GroupItem> mine = new ArrayList<>();
-        for (GroupItem group : GROUPS) {
-            if (group.hasMe()) {
-                mine.add(group);
+    /** The logged-in student's groups (with members), most recently created or joined first. */
+    public static List<GroupItem> getMyGroups(Context context) {
+        List<GroupItem> groups = new ArrayList<>();
+        long me = UserAccounts.getCurrentUserId(context);
+        if (me == UserAccounts.NO_USER) {
+            return groups;
+        }
+        SQLiteDatabase db = db(context);
+        try (Cursor cursor = db.rawQuery(SQL_MY_GROUPS, args(me))) {
+            while (cursor.moveToNext()) {
+                groups.add(readGroup(cursor, true, loadMembers(db, cursor.getLong(0), me)));
             }
         }
-        return mine;
-    }
-
-    /** The group with this id, or null if it doesn't exist. */
-    public static GroupItem findById(String groupId) {
-        for (GroupItem group : GROUPS) {
-            if (group.getId().equals(groupId)) {
-                return group;
-            }
-        }
-        return null;
-    }
-
-    /** The group with this invite code, or null if no group uses it. */
-    public static GroupItem findByCode(String code) {
-        String cleanCode = normalizeCode(code);
-        for (GroupItem group : GROUPS) {
-            if (group.getInviteCode().equals(cleanCode)) {
-                return group;
-            }
-        }
-        return null;
-    }
-
-    // creating and joining
-
-    /*
-     * create: makes a new invite-only group with the logged-in student as its only member.
-     * Check the name with validateGroupName(...) and the description with
-     * validateDescription(...) first.
-     */
-    public static GroupItem createGroup(String name, String description) {
-                List<GroupMember> members = new ArrayList<>();
-        members.add(GroupMember.createMe());
-
-        GroupItem group = new GroupItem(
-                "group_" + System.currentTimeMillis(),
-                name.trim(),
-                description == null ? "" : description.trim(),
-                generateInviteCode(RANDOM, GROUPS),
-                "",   // "" means the logged-in student created it
-                System.currentTimeMillis(),
-                members);
-
-        GROUPS.add(0, group);   // newest first
-        return group;
+        return groups;
     }
 
     /*
-     * join: adds the logged-in student to the group and moves it to the top of their list.
-     * Find the group with findByCode(...) first.
+     * A group with its members, ONLY if the logged-in student belongs to it.
+     * Returns null for non-members (or if the group doesn't exist), so details stay private.
      */
-    public static void joinGroup(GroupItem group) {
-                group.addMe();
-        GROUPS.remove(group);
-        GROUPS.add(0, group);
+    public static GroupItem findGroupForMember(Context context, long groupId) {
+        long me = UserAccounts.getCurrentUserId(context);
+        SQLiteDatabase db = db(context);
+        if (me == UserAccounts.NO_USER || !isMember(db, groupId, me)) {
+            return null;
+        }
+        try (Cursor cursor = db.rawQuery(SQL_GROUP_BY_ID, args(groupId))) {
+            if (!cursor.moveToFirst()) {
+                return null;
+            }
+            return readGroup(cursor, true, loadMembers(db, groupId, me));
+        }
     }
 
-    // validation
+    /*
+     * The group that uses this invite code, or null. Used by "Join with code".
+     * Its member list is left empty, since the student isn't a member yet.
+     */
+    public static GroupItem findByCode(Context context, String code) {
+        long me = UserAccounts.getCurrentUserId(context);
+        SQLiteDatabase db = db(context);
+        try (Cursor cursor = db.rawQuery(SQL_GROUP_BY_CODE, new String[]{normalizeCode(code)})) {
+            if (!cursor.moveToFirst()) {
+                return null;
+            }
+            boolean iAmMember = me != UserAccounts.NO_USER && isMember(db, cursor.getLong(0), me);
+            return readGroup(cursor, iAmMember, new ArrayList<>());
+        }
+    }
+
+    // =====================================================================
+    // Creating and joining
+    // =====================================================================
+
+    /*
+     * CREATE: saves a new invite-only group made by the logged-in student, with a new unique
+     * invite code, and adds them as its first member. Both happen together or not at all.
+     * Returns the new group, or null if no one is logged in or the name/description isn't valid.
+     */
+    public static GroupItem createGroup(Context context, String name, String description) {
+        long me = UserAccounts.getCurrentUserId(context);
+        String cleanName = name == null ? "" : name.trim();
+        String cleanDescription = description == null ? "" : description.trim();
+        if (me == UserAccounts.NO_USER
+                || validateGroupName(cleanName, getMyGroups(context)) != 0
+                || validateDescription(cleanDescription) != 0) {
+            return null;
+        }
+
+        SQLiteDatabase db = db(context);
+        long now = System.currentTimeMillis();
+        long groupId;
+        db.beginTransaction();
+        try {
+            ContentValues group = new ContentValues();
+            group.put(AnimoMapDatabase.GROUP_NAME, cleanName);
+            group.put(AnimoMapDatabase.GROUP_DESCRIPTION, cleanDescription);
+            group.put(AnimoMapDatabase.GROUP_INVITE_CODE, generateInviteCode(RANDOM, code -> codeExists(db, code)));
+            group.put(AnimoMapDatabase.GROUP_CREATED_BY, me);
+            group.put(AnimoMapDatabase.GROUP_CREATED_AT, now);
+            groupId = db.insertOrThrow(AnimoMapDatabase.TABLE_GROUPS, null, group);
+
+            addMembership(db, groupId, me, now);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return findGroupForMember(context, groupId);
+    }
+
+    /*
+     * JOIN: adds the logged-in student to the group.
+     * Returns true if they joined now, false if they were already a member (nothing is added twice).
+     */
+    public static boolean joinGroup(Context context, long groupId) {
+        long me = UserAccounts.getCurrentUserId(context);
+        if (me == UserAccounts.NO_USER) {
+            return false;
+        }
+        SQLiteDatabase db = db(context);
+        if (isMember(db, groupId, me)) {
+            return false;
+        }
+        // The (group_id, user_id) primary key + CONFLICT_IGNORE is a second safety net against duplicates
+        return addMembership(db, groupId, me, System.currentTimeMillis()) != -1;
+    }
+
+    // =====================================================================
+    // Validation
+    // =====================================================================
 
     /*
      * Checks a new group's name. Returns 0 when it's fine, otherwise the string resource of the error.
@@ -186,27 +263,25 @@ public final class GroupsDataSource {
         return code.replaceAll("[\\s-]", "").toUpperCase(Locale.ROOT);
     }
 
-    /** A random 6-character code that no other group is using. */
-    static String generateInviteCode(Random random, List<GroupItem> existingGroups) {
+    /*
+     * A random 6-character code that isUsed says no group has yet.
+     * The database also has a UNIQUE rule on invite_code, as a second safety net.
+     */
+    static String generateInviteCode(Random random, Predicate<String> isUsed) {
         while (true) {
             StringBuilder code = new StringBuilder();
             for (int i = 0; i < CODE_LENGTH; i++) {
                 code.append(CODE_CHARACTERS.charAt(random.nextInt(CODE_CHARACTERS.length())));
             }
-            boolean used = false;
-            for (GroupItem group : existingGroups) {
-                if (group.getInviteCode().contentEquals(code)) {
-                    used = true;
-                    break;
-                }
-            }
-            if (!used) {
+            if (!isUsed.test(code.toString())) {
                 return code.toString();
             }
         }
     }
 
-    // campus presence
+    // =====================================================================
+    // Campus presence (demo data, memory only)
+    // =====================================================================
 
     /** "off", "all", or the id of the one group the student shares with. */
     public static String getMyAudience() {
@@ -222,13 +297,13 @@ public final class GroupsDataSource {
     }
 
     /** True when the student's building is visible to this group. */
-    public static boolean isSharingWith(String groupId) {
-        return AUDIENCE_ALL.equals(myAudience) || myAudience.equals(groupId);
+    public static boolean isSharingWith(long groupId) {
+        return AUDIENCE_ALL.equals(myAudience) || myAudience.equals(String.valueOf(groupId));
     }
 
     /*
      * Turns the student's sharing on or off.
-     * audience: AUDIENCE_OFF, AUDIENCE_ALL, or a group id. buildingName is ignored when turning it off.
+     * audience: AUDIENCE_OFF, AUDIENCE_ALL, or a group id as text. buildingName is ignored when turning it off.
      * Joining a group never calls this, so joining never turns sharing on by itself.
      */
     public static void setMySharing(String audience, String buildingName) {
@@ -245,7 +320,8 @@ public final class GroupsDataSource {
 
     /*
      * What this member shares with this group, or null if they aren't sharing with it.
-     * Prototype: the sample students share with every group they're in.
+     * Demo: the sample students "share" with every group they're in. Other real accounts
+     * show as not sharing, since presence isn't sent between accounts yet.
      */
     public static CampusPresence getPresence(GroupItem group, GroupMember member) {
         if (member.isMe()) {
@@ -299,47 +375,74 @@ public final class GroupsDataSource {
         return names;
     }
 
-    // campus data
+    // =====================================================================
+    // Database helpers
+    // =====================================================================
 
-    /*
-     * Sample members use the students in OtherUsersDataSource, so tapping them opens a full profile.
-     */
-    private static List<GroupItem> createSampleGroups() {
-        long now = System.currentTimeMillis();
-        long day = 24L * 60 * 60 * 1000;
-        List<GroupItem> samples = new ArrayList<>();
-
-        // Groups the student is already in
-        samples.add(new GroupItem("group_ccs_friends", "CCS Friends",
-                "Lunch plans and study breaks for CCS blockmates.", "CCS4FR", "Mika S.", now - 30 * day,
-                Arrays.asList(sample("Mika S.", "mika_s"), sample("Nina T.", "nina_t"),
-                        sample("Carlo P.", "carlo_p"), GroupMember.createMe())));
-
-        samples.add(new GroupItem("group_between_classes", "Between Classes",
-                "Find each other during breaks.", "BTW8CL", "Luis D.", now - 14 * day,
-                Arrays.asList(sample("Luis D.", "luis_d"), sample("Ana M.", "ana_m"),
-                        sample("Bea R.", "bea_r"), sample("Mika S.", "mika_s"), GroupMember.createMe())));
-
-        samples.add(new GroupItem("group_study_squad", "Study Squad",
-                "", "STD3SQ", "", now - 7 * day,
-                Arrays.asList(GroupMember.createMe(), sample("Ana M.", "ana_m"), sample("Luis D.", "luis_d"))));
-
-        // Groups the student can join with a code (see the codes at the top of this class)
-        samples.add(new GroupItem("group_thesis_buddies", "Thesis Buddies",
-                "Accountability group for thesis writing.", "THS2BD", "Nina T.", now - 3 * day,
-                Arrays.asList(sample("Nina T.", "nina_t"), sample("Bea R.", "bea_r"))));
-
-        samples.add(new GroupItem("group_archers_watch", "Archers Watch Party",
-                "Meet up for UAAP games.", "GREEN5", "Luis D.", now - 2 * day,
-                Arrays.asList(sample("Luis D.", "luis_d"), sample("Carlo P.", "carlo_p"),
-                        sample("Ana M.", "ana_m"), sample("Mika S.", "mika_s"))));
-
-        return new ArrayList<>(samples);
+    private static SQLiteDatabase db(Context context) {
+        return AnimoMapDatabase.getInstance(context).getWritableDatabase();
     }
 
-    private static GroupMember sample(String name, String username) {
-        return new GroupMember(name, username, false);
+    private static String[] args(long... values) {
+        String[] result = new String[values.length];
+        for (int i = 0; i < values.length; i++) {
+            result[i] = String.valueOf(values[i]);
+        }
+        return result;
     }
+
+    // Reads one row of SELECT_GROUP
+    private static GroupItem readGroup(Cursor cursor, boolean iAmMember, List<GroupMember> members) {
+        return new GroupItem(
+                cursor.getLong(0),            // id
+                cursor.getString(1),          // name
+                cursor.getString(2),          // description
+                cursor.getString(3),          // invite_code
+                cursor.getLong(4),            // created_by
+                cursor.getString(5),          // creator's full_name
+                cursor.getLong(6),            // created_at
+                cursor.getInt(7),             // member_count
+                iAmMember,
+                members);
+    }
+
+    private static List<GroupMember> loadMembers(SQLiteDatabase db, long groupId, long me) {
+        List<GroupMember> members = new ArrayList<>();
+        try (Cursor cursor = db.rawQuery(SQL_MEMBERS, args(groupId))) {
+            while (cursor.moveToNext()) {
+                long userId = cursor.getLong(0);
+                members.add(new GroupMember(userId, cursor.getString(1), cursor.getString(2),
+                        cursor.getString(3), userId == me));
+            }
+        }
+        return members;
+    }
+
+    private static boolean isMember(SQLiteDatabase db, long groupId, long userId) {
+        try (Cursor cursor = db.rawQuery(SQL_IS_MEMBER, args(groupId, userId))) {
+            return cursor.moveToFirst();
+        }
+    }
+
+    private static boolean codeExists(SQLiteDatabase db, String code) {
+        try (Cursor cursor = db.rawQuery(SQL_CODE_EXISTS, new String[]{code})) {
+            return cursor.moveToFirst();
+        }
+    }
+
+    // Returns the new row id, or -1 if this user was already a member
+    private static long addMembership(SQLiteDatabase db, long groupId, long userId, long joinedAt) {
+        ContentValues member = new ContentValues();
+        member.put(AnimoMapDatabase.MEMBER_GROUP_ID, groupId);
+        member.put(AnimoMapDatabase.MEMBER_USER_ID, userId);
+        member.put(AnimoMapDatabase.MEMBER_JOINED_AT, joinedAt);
+        return db.insertWithOnConflict(AnimoMapDatabase.TABLE_MEMBERS, null, member,
+                SQLiteDatabase.CONFLICT_IGNORE);
+    }
+
+    // =====================================================================
+    // Campus data
+    // =====================================================================
 
     /*
      * Some sample students are sharing their building, as of a few minutes before the app opened.

@@ -20,9 +20,6 @@ import androidx.fragment.app.Fragment;
 
 import com.google.android.material.snackbar.Snackbar;
 import com.itismob.s02.group5.animomap.R;
-import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
-import com.itismob.s02.group5.animomap.ui.map.PlaceRepository;
-import com.itismob.s02.group5.animomap.ui.profile.UserProfile;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -89,22 +86,6 @@ public class GroupsFragment extends Fragment {
     public void onResume() {
         super.onResume();
         refreshScreen();
-        loadPlaces();
-    }
-
-    /*
-     * Loads the campus places from the database in the background, then refreshes the screen
-     * so building names come from the same place records as the Map.
-     */
-    private void loadPlaces() {
-        PlaceRepository repository = new PlaceRepository(requireContext());
-        AnimoMapDatabase.runInBackground(() -> {
-            repository.loadPlaces();
-            if (getActivity() == null) { return; }
-            getActivity().runOnUiThread(() -> {
-                if (isAdded() && getView() != null) { refreshScreen(); }
-            });
-        });
     }
 
     // MainActivity hides/shows tabs instead of recreating them, so refresh when shown again
@@ -120,7 +101,7 @@ public class GroupsFragment extends Fragment {
         if (getView() == null) {
             return;
         }
-        List<GroupItem> myGroups = GroupsDataSource.getMyGroups();
+        List<GroupItem> myGroups = GroupsDataSource.getMyGroups(requireContext());
         updateLocationSharingUI(myGroups);
         updateFeaturedGroup(myGroups);
         renderGroupsList(myGroups);
@@ -154,7 +135,6 @@ public class GroupsFragment extends Fragment {
         emptyState.setVisibility(myGroups.isEmpty() ? View.VISIBLE : View.GONE);
 
         LayoutInflater inflater = LayoutInflater.from(requireContext());
-        String myInitials = UserProfile.load(requireContext()).getInitials();
 
         for (GroupItem group : myGroups) {
             View cardView = inflater.inflate(R.layout.item_group, groupsListContainer, false);
@@ -179,7 +159,7 @@ public class GroupsFragment extends Fragment {
             for (int i = 0; i < avatarViews.length; i++) {
                 if (i < members.size()) {
                     GroupMember member = members.get(i);
-                    avatarViews[i].setText(member.isMe() ? myInitials : getInitials(member.getName()));
+                    avatarViews[i].setText(getInitials(member.getName()));
                     avatarViews[i].setVisibility(View.VISIBLE);
                 } else {
                     avatarViews[i].setVisibility(View.GONE);
@@ -223,7 +203,7 @@ public class GroupsFragment extends Fragment {
             String description = descriptionInput.getText().toString().trim();
 
             // Check the name first, then the description, and show the first problem found
-            List<GroupItem> myGroups = GroupsDataSource.getMyGroups();
+            List<GroupItem> myGroups = GroupsDataSource.getMyGroups(requireContext());
             int nameError = GroupsDataSource.validateGroupName(name, myGroups);
             if (nameError != 0) {
                 showError(errorView, getString(nameError));
@@ -237,7 +217,12 @@ public class GroupsFragment extends Fragment {
                 return;
             }
 
-            GroupItem newGroup = GroupsDataSource.createGroup(name, description);
+            // Saves the group in SQLite with a new unique invite code; null means no one is logged in
+            GroupItem newGroup = GroupsDataSource.createGroup(requireContext(), name, description);
+            if (newGroup == null) {
+                showError(errorView, getString(R.string.groups_error_login_required));
+                return;
+            }
             dialog.dismiss();
             refreshScreen();
             showMessage(getString(R.string.groups_created_success, newGroup.getName()));
@@ -279,7 +264,7 @@ public class GroupsFragment extends Fragment {
             }
 
             // checks if it is the group's specific code
-            GroupItem group = GroupsDataSource.findByCode(code);
+            GroupItem group = GroupsDataSource.findByCode(requireContext(), code);
             if (group == null) {
                 showError(errorView, getString(R.string.groups_error_code_not_found));
                 return;
@@ -291,8 +276,12 @@ public class GroupsFragment extends Fragment {
                 return;
             }
 
-            // Joining never turns on location sharing by itself
-            GroupsDataSource.joinGroup(group);
+            // Joining never turns on location sharing by itself.
+            // joinGroup is false if the membership already exists, so it's never saved twice.
+            if (!GroupsDataSource.joinGroup(requireContext(), group.getId())) {
+                showError(errorView, getString(R.string.groups_error_already_member, group.getName()));
+                return;
+            }
             dialog.dismiss();
             refreshScreen();
             showMessage(getString(R.string.groups_joined_success, group.getName()));
@@ -323,10 +312,10 @@ public class GroupsFragment extends Fragment {
         String currentAudience = GroupsDataSource.getMyAudience();
         int checkedId = GroupsDataSource.AUDIENCE_ALL.equals(currentAudience) ? R.id.radio_all : R.id.radio_off;
         RadioButton allButton = dialogView.findViewById(R.id.radio_all);
-        for (GroupItem group : GroupsDataSource.getMyGroups()) {
+        for (GroupItem group : GroupsDataSource.getMyGroups(requireContext())) {
             RadioButton button = new RadioButton(requireContext());
             button.setId(View.generateViewId());
-            button.setTag(group.getId());
+            button.setTag(String.valueOf(group.getId()));
             button.setText(getString(R.string.groups_audience_one, group.getName()));
             button.setTextColor(requireContext().getColor(R.color.text_primary));
             button.setTextSize(14);
@@ -335,7 +324,7 @@ public class GroupsFragment extends Fragment {
                     allButton.getPaddingRight(), allButton.getPaddingBottom());
             radioGroup.addView(button, new RadioGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            if (group.getId().equals(currentAudience)) {
+            if (String.valueOf(group.getId()).equals(currentAudience)) {
                 checkedId = button.getId();
             }
         }
@@ -400,7 +389,7 @@ public class GroupsFragment extends Fragment {
         String audience = GroupsDataSource.getMyAudience();
         String subtitle = getString(R.string.groups_subtitle_sharing_all, building);
         for (GroupItem group : myGroups) {
-            if (group.getId().equals(audience)) {
+            if (String.valueOf(group.getId()).equals(audience)) {
                 subtitle = getString(R.string.groups_subtitle_sharing_one, building, group.getName());
             }
         }

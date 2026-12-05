@@ -4,31 +4,41 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * A private (invite-only) group, also called a circle.
+ * A private (invite-only) group, read from the campus_groups table.
  * Students can only join it with its invite code.
+ *
+ * The member list is only filled for groups the logged-in student belongs to.
+ * For a group found by invite code (before joining), getMembers() is empty.
  */
 public class GroupItem {
 
-    private final String id;
+    private final long id;
     private final String name;
     private final String description;   // "" when the creator left it empty
     private final String inviteCode;    // 6 letters or numbers, e.g. "K7Q2MX"
-    private final String createdBy;     // display name of the creator, or "" if it was the logged-in student
+    private final long createdById;     // user id of the account that created it
+    private final String createdByName;
     private final long createdAtMillis;
+    private final int memberCount;
+    private final boolean iAmMember;    // true when the logged-in student is in this group
     private final List<GroupMember> members;
 
-    public GroupItem(String id, String name, String description, String inviteCode,
-                     String createdBy, long createdAtMillis, List<GroupMember> members) {
+    public GroupItem(long id, String name, String description, String inviteCode,
+                     long createdById, String createdByName, long createdAtMillis,
+                     int memberCount, boolean iAmMember, List<GroupMember> members) {
         this.id = id;
         this.name = name;
         this.description = description == null ? "" : description;
         this.inviteCode = inviteCode;
-        this.createdBy = createdBy == null ? "" : createdBy;
+        this.createdById = createdById;
+        this.createdByName = createdByName == null ? "" : createdByName;
         this.createdAtMillis = createdAtMillis;
+        this.memberCount = memberCount;
+        this.iAmMember = iAmMember;
         this.members = new ArrayList<>(members);
     }
 
-    public String getId() {
+    public long getId() {
         return id;
     }
 
@@ -44,8 +54,12 @@ public class GroupItem {
         return inviteCode;
     }
 
-    public String getCreatedBy() {
-        return createdBy;
+    public long getCreatedById() {
+        return createdById;
+    }
+
+    public String getCreatedByName() {
+        return createdByName;
     }
 
     public long getCreatedAtMillis() {
@@ -58,23 +72,11 @@ public class GroupItem {
     }
 
     public int getMemberCount() {
-        return members.size();
+        return memberCount;
     }
 
     /** True when the logged-in student is one of the members. */
     public boolean hasMe() {
-        for (GroupMember member : members) {
-            if (member.isMe()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** Adds the logged-in student. Only GroupsDataSource calls this, when joining with a code. */
-    void addMe() {
-        if (!hasMe()) {
-            members.add(GroupMember.createMe());
-        }
+        return iAmMember;
     }
 }

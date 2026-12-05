@@ -1,28 +1,81 @@
 package com.itismob.s02.group5.animomap.data;
 
+import android.content.ContentValues;
 import android.content.Context;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-
-
+/**
+ * The app's SQLite database. It has three tables:
+ *
+ *   users          one row per account (an account is a DLSU email)
+ *   campus_groups  every group, with the id of the user who created it and its unique invite code
+ *   group_members  who is in which group; (group_id, user_id) is the primary key,
+ *                  so the same user can't be in the same group twice
+ *
+ * The first time the app runs, onCreate makes the tables and adds the sample students and
+ * sample groups, so there is something to join with an invite code.
+ */
 public class AnimoMapDatabase extends SQLiteOpenHelper {
 
-    static final String DATABASE_NAME = "animomap.db";
-    // 1: users. 2: profiles. 3: posts and reviews.
-    // 4: places, post photos, comments, votes, reports, groups, and group members.
-    // 5: bookmarks for each account.
-    static final int DATABASE_VERSION = 5;
+    private static final String DATABASE_NAME = "animo_map.db";
+    private static final int DATABASE_VERSION = 1;
+
+    // ---------- Table and column names ----------
+
+    public static final String TABLE_USERS = "users";
+    public static final String USER_ID = "id";
+    public static final String USER_EMAIL = "email";
+    public static final String USER_FULL_NAME = "full_name";
+    public static final String USER_USERNAME = "username";
+    public static final String USER_PHOTO_URI = "photo_uri";
+
+    public static final String TABLE_GROUPS = "campus_groups";
+    public static final String GROUP_ID = "id";
+    public static final String GROUP_NAME = "name";
+    public static final String GROUP_DESCRIPTION = "description";
+    public static final String GROUP_INVITE_CODE = "invite_code";
+    public static final String GROUP_CREATED_BY = "created_by";
+    public static final String GROUP_CREATED_AT = "created_at";
+
+    public static final String TABLE_MEMBERS = "group_members";
+    public static final String MEMBER_GROUP_ID = "group_id";
+    public static final String MEMBER_USER_ID = "user_id";
+    public static final String MEMBER_JOINED_AT = "joined_at";
+
+    // ---------- CREATE TABLE statements ----------
+
+    static final String SQL_CREATE_USERS =
+            "CREATE TABLE users ("
+                    + "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                    + "email TEXT NOT NULL UNIQUE, "
+                    + "full_name TEXT NOT NULL, "
+                    + "username TEXT NOT NULL, "
+                    + "photo_uri TEXT NOT NULL DEFAULT '')";
+
+    static final String SQL_CREATE_GROUPS =
+            "CREATE TABLE campus_groups ("
+                    + "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                    + "name TEXT NOT NULL, "
+                    + "description TEXT NOT NULL DEFAULT '', "
+                    + "invite_code TEXT NOT NULL UNIQUE, "
+                    + "created_by INTEGER NOT NULL REFERENCES users(id), "
+                    + "created_at INTEGER NOT NULL)";
+
+    static final String SQL_CREATE_MEMBERS =
+            "CREATE TABLE group_members ("
+                    + "group_id INTEGER NOT NULL REFERENCES campus_groups(id) ON DELETE CASCADE, "
+                    + "user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+                    + "joined_at INTEGER NOT NULL, "
+                    + "PRIMARY KEY (group_id, user_id))";
 
     private static AnimoMapDatabase instance;
 
-    // One background thread for database work, so the screen never freezes
-    private static final ExecutorService BACKGROUND = Executors.newSingleThreadExecutor();
+    private final Context appContext;
 
     /*
-     * GET INSTANCE: every screen shares this one copy of the database.
+     * Use this everywhere, so the whole app shares one database connection.
+     * Example: SQLiteDatabase db = AnimoMapDatabase.getInstance(context).getWritableDatabase();
      */
     public static synchronized AnimoMapDatabase getInstance(Context context) {
         if (instance == null) {
@@ -32,152 +85,106 @@ public class AnimoMapDatabase extends SQLiteOpenHelper {
     }
 
     /*
-     * RUN IN BACKGROUND: use this for every read or write.
-     * To update the screen afterwards, call runOnUiThread(...) inside the task.
+     * TESTS ONLY: makes the app use another database file (so tests don't touch real data).
+     * Pass null to go back to the normal database.
      */
-    public static void runInBackground(Runnable task) {
-        BACKGROUND.execute(task);
+    public static synchronized void useDatabaseForTests(Context context, String name) {
+        if (instance != null) {
+            instance.close();
+        }
+        instance = name == null ? null : new AnimoMapDatabase(context.getApplicationContext(), name);
     }
 
-    // The database file name can be changed only by tests, so they never touch the real demo data
-    AnimoMapDatabase(Context context, String databaseName) {
-        super(context, databaseName, null, DATABASE_VERSION);
+    private AnimoMapDatabase(Context context, String name) {
+        super(context, name, null, DATABASE_VERSION);
+        this.appContext = context;
     }
 
+    // Lets the REFERENCES and ON DELETE CASCADE rules above actually work
     @Override
     public void onConfigure(SQLiteDatabase db) {
         super.onConfigure(db);
-        // Lets tables point to each other (for example, a post's author_id must be a real user)
         db.setForeignKeyConstraintsEnabled(true);
     }
 
-    /*
-     * Runs once, the first time the app opens the database. Android saves all of it together:
-     * if any step fails, nothing is saved, so the database is never half-made.
-     * Tables are made in order, so every table only points to tables (and demo rows) made before it.
-     */
     @Override
     public void onCreate(SQLiteDatabase db) {
-        // Accounts (Registration, login, and account switching)
-        db.execSQL(UsersTable.CREATE_TABLE);
-        UsersTable.insertDemoAccounts(db);
-        UsersTable.insertMoreDemoAccounts(db);
-
-        // Profiles (Own profile and public profiles)
-        db.execSQL(ProfilesTable.CREATE_TABLE);
-        ProfilesTable.insertDemoProfiles(db);
-        ProfilesTable.insertMoreDemoProfiles(db);
-
-        // Places (Map, search, and filters). Posts and reviews point to these.
-        db.execSQL(PlacesTable.CREATE_TABLE);
-        PlacesTable.insertDemoPlaces(db);
-
-        // Posts and reviews (Community feed, place reviews, and My Contributions on Profile)
-        db.execSQL(PostsTable.CREATE_TABLE);
-        PostsTable.insertDemoPosts(db);
-        PostsTable.insertMoreDemoPosts(db);
-        db.execSQL(ReviewsTable.CREATE_TABLE);
-        ReviewsTable.insertDemoReviews(db);
-        ReviewsTable.insertMoreDemoReviews(db);
-
-        // Post photos, comments, and votes (Community post details)
-        db.execSQL(PostPhotosTable.CREATE_TABLE);
-        db.execSQL(CommentsTable.CREATE_TABLE);
-        CommentsTable.insertDemoComments(db);
-        db.execSQL(PostVotesTable.CREATE_TABLE);
-        PostVotesTable.insertDemoVotes(db);
-        db.execSQL(SavedPostsTable.CREATE_TABLE);
-
-        // Reports (Moderation queue)
-        db.execSQL(ReportsTable.CREATE_TABLE);
-        ReportsTable.insertDemoReports(db);
-
-        // Groups and memberships (Groups)
-        db.execSQL(GroupsTable.CREATE_TABLE);
-        GroupsTable.insertDemoGroups(db);
-        db.execSQL(GroupMembersTable.CREATE_TABLE);
-        GroupMembersTable.insertDemoMembers(db);
+        db.execSQL(SQL_CREATE_USERS);
+        db.execSQL(SQL_CREATE_GROUPS);
+        db.execSQL(SQL_CREATE_MEMBERS);
+        addSampleData(db);
     }
 
-    /*
-     * Runs when DATABASE_VERSION goes up on a phone that already has the database.
-     * Existing accounts, profiles, posts, and reviews are always kept.
-     *
-     * To change the database later: raise DATABASE_VERSION by 1 and add one more step at the
-     * bottom, for example: if (oldVersion < 5) { ... }. Tell the team first, so two branches
-     * don't both use the same version number.
-     */
+    // Prototype: there is only version 1. A later version would change the tables here.
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Version 2 adds profiles
-        if (oldVersion < 2) {
-            db.execSQL(ProfilesTable.CREATE_TABLE);
-            ProfilesTable.insertDemoProfiles(db);
-        }
-
-        // Version 4 adds places and links posts and reviews to them
-        if (oldVersion < 4) {
-            db.execSQL(PlacesTable.CREATE_TABLE);
-            PlacesTable.insertDemoPlaces(db);
-
-            if (oldVersion == 3) {
-                // Posts and reviews already exist: rebuild them with the new columns, keeping every row
-                rebuildPostsForVersion4(db);
-                rebuildReviewsForVersion4(db);
-                PostsTable.addDemoReviewDetails(db);
-            } else {
-                // Versions 1 and 2 never had posts or reviews
-                db.execSQL(PostsTable.CREATE_TABLE);
-                PostsTable.insertDemoPosts(db);
-                db.execSQL(ReviewsTable.CREATE_TABLE);
-                ReviewsTable.insertDemoReviews(db);
-            }
-
-            // New tables start empty here. Their demo rows point to demo accounts 4 to 9, which an
-            // older database may not have. Clear the app's storage to get the full demo data.
-            db.execSQL(PostPhotosTable.CREATE_TABLE);
-            db.execSQL(CommentsTable.CREATE_TABLE);
-            db.execSQL(PostVotesTable.CREATE_TABLE);
-            db.execSQL(ReportsTable.CREATE_TABLE);
-            db.execSQL(GroupsTable.CREATE_TABLE);
-            db.execSQL(GroupMembersTable.CREATE_TABLE);
-        }
-
-        if (oldVersion < 5) {
-            db.execSQL(SavedPostsTable.CREATE_TABLE);
-        }
+        db.execSQL("DROP TABLE IF EXISTS group_members");
+        db.execSQL("DROP TABLE IF EXISTS campus_groups");
+        db.execSQL("DROP TABLE IF EXISTS users");
+        onCreate(db);
     }
 
-    // ---------- Version 4 upgrade helpers ----------
+    // =====================================================================
+    // Sample data
+    // =====================================================================
 
     /*
-     * SQLite can't add a link to another table to an existing column, so the posts table is
-     * made again: create the new table, copy every row, delete the old table, rename the new one.
-     * place_id becomes null when it was "" or doesn't match a place.
+     * Sample students (the same people as in Community, so their profiles open) and sample groups.
+     * A new account starts with no groups. Join one with these codes:
+     *   CCS4FR  CCS Friends          BTW8CL  Between Classes      STD3SQ  Study Squad
+     *   THS2BD  Thesis Buddies       GREEN5  Archers Watch Party
+     * You can also log in as a sample student, e.g. mika_s@dlsu.edu.ph.
      */
-    private static void rebuildPostsForVersion4(SQLiteDatabase db) {
-        String newTable = PostsTable.TABLE_NAME + "_v4";
-        db.execSQL(PostsTable.createTable(newTable));
-        db.execSQL("INSERT INTO " + newTable + " (_id, author_id, post_type, title, description, "
-                + "place_id, place_name, latitude, longitude, map_status, created_at) "
-                + "SELECT _id, author_id, post_type, title, description, "
-                + "(SELECT p._id FROM places p WHERE p._id = posts.place_id), "
-                + "place_name, latitude, longitude, map_status, created_at FROM posts");
-        db.execSQL("DROP TABLE " + PostsTable.TABLE_NAME);
-        db.execSQL("ALTER TABLE " + newTable + " RENAME TO " + PostsTable.TABLE_NAME);
+    private void addSampleData(SQLiteDatabase db) {
+        String mikaPhoto = "android.resource://" + appContext.getPackageName() + "/drawable/community_avatar_placeholder";
+        long mika = addSampleUser(db, "Mika S.", "mika_s", mikaPhoto);
+        long nina = addSampleUser(db, "Nina T.", "nina_t", "");
+        long carlo = addSampleUser(db, "Carlo P.", "carlo_p", "");
+        long luis = addSampleUser(db, "Luis D.", "luis_d", "");
+        long ana = addSampleUser(db, "Ana M.", "ana_m", "");
+        long bea = addSampleUser(db, "Bea R.", "bea_r", "");
+
+        long now = System.currentTimeMillis();
+        long day = 24L * 60 * 60 * 1000;
+
+        addSampleGroup(db, "CCS Friends", "Lunch plans and study breaks for CCS blockmates.",
+                "CCS4FR", now - 30 * day, mika, nina, carlo);
+        addSampleGroup(db, "Between Classes", "Find each other during breaks.",
+                "BTW8CL", now - 14 * day, luis, ana, bea, mika);
+        addSampleGroup(db, "Study Squad", "",
+                "STD3SQ", now - 7 * day, ana, luis);
+        addSampleGroup(db, "Thesis Buddies", "Accountability group for thesis writing.",
+                "THS2BD", now - 3 * day, nina, bea);
+        addSampleGroup(db, "Archers Watch Party", "Meet up for UAAP games.",
+                "GREEN5", now - 2 * day, luis, carlo, ana, mika);
     }
 
-    /*
-     * The same for reviews. A review can only be kept if its place exists,
-     * since every review must belong to a place.
-     */
-    private static void rebuildReviewsForVersion4(SQLiteDatabase db) {
-        String newTable = ReviewsTable.TABLE_NAME + "_v4";
-        db.execSQL(ReviewsTable.createTable(newTable));
-        db.execSQL("INSERT INTO " + newTable + " (_id, user_id, place_id, rating, comment, created_at) "
-                + "SELECT _id, user_id, place_id, rating, comment, created_at FROM reviews "
-                + "WHERE place_id IN (SELECT _id FROM places)");
-        db.execSQL("DROP TABLE " + ReviewsTable.TABLE_NAME);
-        db.execSQL("ALTER TABLE " + newTable + " RENAME TO " + ReviewsTable.TABLE_NAME);
+    private static long addSampleUser(SQLiteDatabase db, String name, String username, String photoUri) {
+        ContentValues values = new ContentValues();
+        values.put(USER_EMAIL, username + "@dlsu.edu.ph");
+        values.put(USER_FULL_NAME, name);
+        values.put(USER_USERNAME, username);
+        values.put(USER_PHOTO_URI, photoUri);
+        return db.insert(TABLE_USERS, null, values);
+    }
+
+    // The first user listed is the creator. Members join one minute apart, in the order listed.
+    private static void addSampleGroup(SQLiteDatabase db, String name, String description, String code,
+                                       long createdAt, long... memberIds) {
+        ContentValues group = new ContentValues();
+        group.put(GROUP_NAME, name);
+        group.put(GROUP_DESCRIPTION, description);
+        group.put(GROUP_INVITE_CODE, code);
+        group.put(GROUP_CREATED_BY, memberIds[0]);
+        group.put(GROUP_CREATED_AT, createdAt);
+        long groupId = db.insert(TABLE_GROUPS, null, group);
+
+        for (int i = 0; i < memberIds.length; i++) {
+            ContentValues member = new ContentValues();
+            member.put(MEMBER_GROUP_ID, groupId);
+            member.put(MEMBER_USER_ID, memberIds[i]);
+            member.put(MEMBER_JOINED_AT, createdAt + i * 60_000L);
+            db.insert(TABLE_MEMBERS, null, member);
+        }
     }
 }
