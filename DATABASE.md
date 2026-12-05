@@ -76,18 +76,31 @@ Tests: `PlaceReviewRulesTest` (unit) and `PlaceReviewRepositoryTest` (emulator, 
 that are deleted afterwards). Known limits: moderators can't delete other students' reviews, and "Most Relevant" does not use
 votes because reviews have no votes table.
 
-### Recently Added places
+### Recently Added, Popular Hotspots, and Recent Places
 
-Shown in the Map search panel, above Recently searched, while the search box is empty. No schema
-change. Code: `PlaceRepository.getRecentlyAdded()` (`ui/map/`), shown by `MapFragment.showRecentlyAdded()`.
+Shown in the map search panel when the search box is empty. Recently added is a chip row above the
+list (`MapFragment.showRecentlyAdded()`); the list below has Recent, then Popular hotspots. The
+category chips filter all three. Tapping one selects the place by its ID.
+Code: `PlacePopularityRepository` (hotspot SQL), `PlaceRepository` (loads and caches the lists,
+and runs the Recently added query), `MapSearchAdapter` (section headings), `MapFragment`.
 
-- `loadPlaces()` also runs `SELECT _id FROM places WHERE source = 'COMMUNITY' AND published_at IS NOT NULL
-  ORDER BY published_at DESC LIMIT 5`, so the list is the 5 newest places a moderator approved.
-- Pending and rejected recommendations never appear: their place row is only created on approval.
-  A recommendation linked to an existing place adds nothing new, so it doesn't appear either.
-- The Map reloads places in `onResume`, so a place approved in Moderator tools shows up when the user
-  comes back. Tapping one opens its marker and place card, like a search result.
-- It follows the selected category chip, and is separate from Recently searched (places the user tapped).
+Data flow: `PlaceRepository.loadPlaces()` runs in the background when the map comes back into view.
+It asks `PlacePopularityRepository` for the hotspot IDs, flags the hotspot places, and caches the
+hotspot list. It also reads the newest approved community places for the Recently added row. A place's flame marker and "Hotspot" label come from that flag.
+
+| List | Tables read | Rules |
+|---|---|---|
+| Recently added | `places` | `source = COMMUNITY` and `published_at` not null, newest first, at most 5. Approvals that only link to an existing place add no new place. |
+| Popular hotspots | `places`, `reviews`, `post_votes`, `posts` | Last 30 days. 2 points per rating of 4 stars or more, 1 point per upvote on a published post about the place (its `place_id`, or the `approved_place_id` it became). At least 3 points, top 3. Ties go to the higher average rating, then the name. |
+| Recent places | none (SharedPreferences) | The last 6 places the account selected, saved under the key `recent_places_<userId>`. Kept separate from Recently added. |
+
+Pending and rejected recommendations are never places, so they can't appear in any list or on the
+map. A place is only created when a moderator approves the recommendation.
+
+Tests: `PlacePopularityRepositoryTest` (emulator, uses temporary students, places and posts that are
+deleted afterwards) and `RecentPlacesTest`. Known limits: the same place name can still be approved
+twice (no duplicate check at approval yet), and Recent places saved before this change (one shared list)
+are not carried over to accounts.
 
 ### Photos
 

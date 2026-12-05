@@ -7,6 +7,7 @@ import java.util.List;
 /** The places the user recently selected on the map, newest first. Plain Java so it is easy to test. */
 public final class RecentPlaces {
     public static final int MAX = 6;
+    private static final String PREF_KEY_PREFIX = "recent_places_";
     private final List<MapPlace> places = new ArrayList<>();
 
     /** Moves the place to the front, keeping at most {@link #MAX}. */
@@ -16,6 +17,11 @@ public final class RecentPlaces {
         while (places.size() > MAX) { places.remove(places.size() - 1); }
     }
     public List<MapPlace> getPlaces() { return Collections.unmodifiableList(places); }
+
+    /** The SharedPreferences key of one account's list, so each account keeps its own last six places. */
+    public static String prefKey(long userId) {
+        return PREF_KEY_PREFIX + userId;
+    }
 
     /** Place ids joined by commas, for saving in SharedPreferences. */
     public String encode() {

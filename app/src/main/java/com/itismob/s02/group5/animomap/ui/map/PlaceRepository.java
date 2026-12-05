@@ -40,18 +40,24 @@ public class PlaceRepository {
     // The places from the last loadPlaces(). Empty until the first load finishes.
     // "volatile" makes a list saved on the background thread visible to the main thread right away.
     private static volatile List<MapPlace> cachedPlaces = Collections.emptyList();
+    // The Popular Hotspots (most popular first) and Recently Added places (newest first) of the last load
+    private static volatile List<MapPlace> cachedHotspots = Collections.emptyList();
     private static volatile List<MapPlace> cachedRecentlyAdded = Collections.emptyList();
 
     private final AnimoMapDatabase database;
+    private final PlacePopularityRepository popularity;
 
     public PlaceRepository(Context context) {
         database = AnimoMapDatabase.getInstance(context);
+        popularity = new PlacePopularityRepository(context);
     }
 
     /*
      * LOAD PLACES: reads every place from the database and remembers the list for getPlaces().
      */
     public List<MapPlace> loadPlaces() {
+        // Hotspots depend on recent reviews and votes, so they are looked up on every load
+        List<String> hotspotIds = popularity.loadHotspotIds();
         List<MapPlace> places = new ArrayList<>();
         try (Cursor cursor = database.getReadableDatabase().rawQuery(SELECT_PLACES, null)) {
             while (cursor.moveToNext()) {
@@ -69,10 +75,10 @@ public class PlaceRepository {
                         cursor.getInt(9),
                         cursor.getString(10),
                         cursor.getString(11),
-                        // One fixed sample hotspot for now. Popular Hotspots will replace this check.
-                        CampusMapData.SAMPLE_HOTSPOT_ID.equals(id)));
+                        hotspotIds.contains(id)));
             }
         }
+        cachedHotspots = Collections.unmodifiableList(placesInOrder(places, hotspotIds));
         cachedPlaces = Collections.unmodifiableList(places);
         cachedRecentlyAdded = loadRecentlyAdded(places);
         return cachedPlaces;
@@ -101,7 +107,12 @@ public class PlaceRepository {
         return cachedPlaces;
     }
 
-    /** The newest approved community places from the last loadPlaces(), newest first. */
+    /** The Popular Hotspots from the last loadPlaces(), most popular first. */
+    public static List<MapPlace> getHotspots() {
+        return cachedHotspots;
+    }
+
+    /** The newly approved community places from the last loadPlaces(), newest first. */
     public static List<MapPlace> getRecentlyAdded() {
         return cachedRecentlyAdded;
     }
@@ -133,5 +144,19 @@ public class PlaceRepository {
             }
         }
         return buildings;
+    }
+
+    // The loaded places that match the IDs, in the order of the IDs
+    private static List<MapPlace> placesInOrder(List<MapPlace> places, List<String> ids) {
+        List<MapPlace> ordered = new ArrayList<>();
+        for (String id : ids) {
+            for (MapPlace place : places) {
+                if (place.getId().equals(id)) {
+                    ordered.add(place);
+                    break;
+                }
+            }
+        }
+        return ordered;
     }
 }

@@ -46,6 +46,7 @@ import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.itismob.s02.group5.animomap.R;
 import com.itismob.s02.group5.animomap.data.AnimoMapDatabase;
+import com.itismob.s02.group5.animomap.data.Session;
 import com.mapbox.bindgen.DataRef;
 import com.mapbox.bindgen.Value;
 import com.mapbox.common.MapboxOptions;
@@ -98,7 +99,6 @@ public class MapFragment extends Fragment {
     private static final double MASK_FADE_METERS = 30.0;
     private static final String FADE_SOURCE = "campus-fade-source";
     private static final String PREFS = "animomap_map";
-    private static final String PREF_RECENT = "recent_places";
     // Buildings are numerous, so their badges are smaller than the other categories'.
 
     private View root, header, controls, card;
@@ -114,10 +114,10 @@ public class MapFragment extends Fragment {
     private ImageButton clear, closeSearchButton;
     private LinearLayout searchPanel;
     private TextView searchPrompt, searchHeading, searchEmpty;
-    private MapSearchAdapter searchAdapter;
-    // Recently Added: newly approved community places, shown above Recently searched
     private View recentlyAddedSection;
     private ChipGroup recentlyAddedGroup;
+    private MapSearchAdapter searchAdapter;
+    // Recently Added: newly approved community places, shown above Recently searched
     private RecentPlaces recentPlaces = new RecentPlaces();
     private boolean suppressSearchChange;
     private OnBackPressedCallback searchBackCallback;
@@ -174,6 +174,8 @@ public class MapFragment extends Fragment {
         searchPanel = view.findViewById(R.id.map_search_panel);
         searchHeading = view.findViewById(R.id.tv_map_search_results_heading);
         searchEmpty = view.findViewById(R.id.tv_map_search_empty);
+        recentlyAddedSection = view.findViewById(R.id.map_recently_added_section);
+        recentlyAddedGroup = view.findViewById(R.id.map_recently_added_group);
         title = view.findViewById(R.id.tv_map_place_name);
         ViewCompat.setAccessibilityHeading(title, true);
         subtitle = view.findViewById(R.id.tv_map_place_subtitle);
@@ -773,8 +775,6 @@ public class MapFragment extends Fragment {
     // ---- Search, selection, and the place card ----
 
     private void setupSearch(View view) {
-        recentlyAddedSection = view.findViewById(R.id.map_recently_added_section);
-        recentlyAddedGroup = view.findViewById(R.id.map_recently_added_group);
         setupSearchFilters(view);
         RecyclerView results = view.findViewById(R.id.rv_map_search_results);
         searchAdapter = new MapSearchAdapter(place -> select(place, true));
@@ -844,10 +844,11 @@ public class MapFragment extends Fragment {
         }
         updatingUi = wasUpdating;
     }
-    /** Loads the saved recent places. Starts empty on a fresh install. */
+    /** Loads the logged-in account's last six selected places. Starts empty for a new account. */
     private void loadRecentPlaces() {
+        String key = RecentPlaces.prefKey(Session.getCurrentUserId(requireContext()));
         recentPlaces = RecentPlaces.decode(requireContext()
-                .getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_RECENT, ""),
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, ""),
                 PlaceRepository.getPlaces());
     }
     private void openSearch() {
@@ -880,37 +881,30 @@ public class MapFragment extends Fragment {
         searchBackCallback.setEnabled(mapVisible && searchPanel.getVisibility() == View.VISIBLE);
     }
     private void updateSearchResults(String query) {
-        boolean recents = query.isEmpty();
+        if (query.isEmpty()) {
+            showSearchSections();
+            return;
+        }
         List<MapPlace> matches = new ArrayList<>();
-        if (recents) {
-            matches.addAll(recentPlaces.getPlaces());
-        } else {
-            for (MapPlace place : PlaceRepository.getPlaces()) {
-                if (place.matches(query)) { matches.add(place); }
-            }
+        for (MapPlace place : PlaceRepository.getPlaces()) {
+            if (place.matches(query)) { matches.add(place); }
         }
-        if (category != null) {
-            for (int i = matches.size() - 1; i >= 0; i--) {
-                if (matches.get(i).getCategory() != category) { matches.remove(i); }
-            }
-        }
-        if (!recents) {
-            // Best matches first; places that rank the same keep their list order.
-            matches.sort(Comparator.comparingInt(place -> place.searchRank(query)));
-        }
-        searchHeading.setText(recents ? R.string.map_search_recent_heading
-                : R.string.map_search_results_heading);
-        searchAdapter.setPlaces(matches, recents);
-        searchEmpty.setText(recents ? R.string.map_search_no_recent : R.string.map_search_empty);
+        removeOtherCategories(matches);
+        // Best matches first; places that rank the same keep their list order.
+        matches.sort(Comparator.comparingInt(place -> place.searchRank(query)));
+        searchHeading.setVisibility(View.VISIBLE);
+        searchHeading.setText(R.string.map_search_results_heading);
+        searchAdapter.setPlaces(matches, false);
+        searchEmpty.setText(R.string.map_search_empty);
         searchEmpty.setVisibility(matches.isEmpty() ? View.VISIBLE : View.GONE);
-        showRecentlyAdded(recents);
+        showRecentlyAdded(false);
     }
     /**
      * RECENTLY ADDED: places students recommended that a moderator approved, newest first.
      * Shown only while the search box is empty, and it follows the selected filter chip.
      * Tapping one opens it on the map with its marker and details, like a search result.
      */
-    private void showRecentlyAdded(boolean show) {
+    private boolean showRecentlyAdded(boolean show) {
         recentlyAddedGroup.removeAllViews();
         if (show) {
             for (MapPlace place : PlaceRepository.getRecentlyAdded()) {
@@ -924,12 +918,45 @@ public class MapFragment extends Fragment {
                 recentlyAddedGroup.addView(chip);
             }
         }
-        recentlyAddedSection.setVisibility(recentlyAddedGroup.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+        boolean hasChips = recentlyAddedGroup.getChildCount() > 0;
+        recentlyAddedSection.setVisibility(hasChips ? View.VISIBLE : View.GONE);
+        return hasChips;   // true when at least one Recently added chip is showing
+    }
+    /**
+     * The search panel with an empty search box: the student's recent places and the popular
+     * hotspots. Recently added places have their own chip row. The lists are separate. The category chips apply to all.
+     */
+    private void showSearchSections() {
+        List<MapPlace> recent = new ArrayList<>(recentPlaces.getPlaces());
+        List<MapPlace> hotspots = new ArrayList<>(PlaceRepository.getHotspots());
+        removeOtherCategories(recent);
+        removeOtherCategories(hotspots);
+
+        searchAdapter.clearSections();
+        searchAdapter.addSection(getString(R.string.map_search_recent_heading), recent,
+                MapSearchAdapter.Kind.RECENT);
+        searchAdapter.addSection(getString(R.string.map_search_hotspots_heading), hotspots,
+                MapSearchAdapter.Kind.HOTSPOT);
+        searchAdapter.showSections();
+        boolean hasRecentlyAdded = showRecentlyAdded(true);
+
+        searchHeading.setVisibility(View.GONE);   // every section has its own heading
+        searchEmpty.setText(R.string.map_search_no_recent);
+        searchEmpty.setVisibility(recent.isEmpty() && hotspots.isEmpty() && !hasRecentlyAdded
+                ? View.VISIBLE : View.GONE);
+    }
+    /** Keeps only the places of the selected category chip. All places stay when "All" is selected. */
+    private void removeOtherCategories(List<MapPlace> places) {
+        if (category == null) { return; }
+        for (int i = places.size() - 1; i >= 0; i--) {
+            if (places.get(i).getCategory() != category) { places.remove(i); }
+        }
     }
     private void addRecentPlace(MapPlace place) {
         recentPlaces.add(place);
+        String key = RecentPlaces.prefKey(Session.getCurrentUserId(requireContext()));
         requireContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putString(PREF_RECENT, recentPlaces.encode()).apply();
+                .putString(key, recentPlaces.encode()).apply();
     }
     private void select(MapPlace place, boolean fromSearch) {
         selected = place;
