@@ -18,6 +18,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -27,6 +28,7 @@ import android.widget.ScrollView;
 import android.widget.Space;
 import android.widget.Toast;
 import android.widget.TextView;
+import android.content.res.ColorStateList;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -70,6 +72,7 @@ import com.mapbox.maps.extension.style.sources.generated.GeoJsonSource;
 import com.mapbox.maps.extension.style.sources.generated.ImageSource;
 import com.mapbox.maps.plugin.animation.CameraAnimationsUtils;
 import com.mapbox.maps.plugin.animation.MapAnimationOptions;
+import com.mapbox.maps.plugin.gestures.GesturesUtils;
 import com.mapbox.maps.plugin.annotation.AnnotationConfig;
 import com.mapbox.maps.plugin.annotation.AnnotationsUtils;
 import com.mapbox.maps.plugin.annotation.generated.PointAnnotation;
@@ -99,9 +102,10 @@ public class MapFragment extends Fragment {
     private static final double MASK_FADE_METERS = 30.0;
     private static final String FADE_SOURCE = "campus-fade-source";
     private static final String PREFS = "animomap_map";
+    private static final long PIN_MOVE_MS = 220L;
     // Buildings are numerous, so their badges are smaller than the other categories'.
 
-    private View root, header, controls, card;
+    private View root, header, controls, pinButton, card;
     private MapView mapView;
     private MapboxMap mapboxMap;
     private CampusMask.Request fadeRequest;
@@ -130,10 +134,14 @@ public class MapFragment extends Fragment {
     private String pendingSelectedId;
     private String pendingReviewPlaceId;
     private MapPlace.Category category;
-    private boolean demo, routingMode, updatingUi, focusRequested;
+    private boolean demo, routingMode, selectingOrigin, updatingUi, focusRequested;
+    private boolean hasSavedState;
+    private boolean directionsDisabledForStartingPoint;
     private int selectedRouteIndex = 0;
     private List<RouteOption> currentRouteOptions = new ArrayList<>();
     private int lastMaxCardHeight;
+    private float targetPinTranslationY;
+    private boolean pinPositionInitialized;
     private boolean gpsRequested, gpsUpdatesRunning, centerOnNextFix;
     private Bitmap userPinIcon;
     private final OnIndicatorPositionChangedListener positionListener = this::onGpsPosition;
@@ -166,6 +174,9 @@ public class MapFragment extends Fragment {
         root = view;
         header = view.findViewById(R.id.map_header);
         controls = view.findViewById(R.id.map_controls);
+        pinButton = view.findViewById(R.id.btn_map_pin);
+        targetPinTranslationY = 0f;
+        pinPositionInitialized = false;
         card = view.findViewById(R.id.card_map_place);
         mapView = view.findViewById(R.id.mapbox_map);
         search = view.findViewById(R.id.et_map_search);
@@ -187,6 +198,7 @@ public class MapFragment extends Fragment {
         details = new PlaceDetailsController(view);
         details.setOnContentChangedListener(this::resetCardHeight);
         filters = view.findViewById(R.id.map_filter_group);
+        hasSavedState = state != null;
         if (state != null) {
             String savedCategory = state.getString("map.category");
             category = savedCategory == null ? null : MapPlace.Category.valueOf(savedCategory);
@@ -197,6 +209,7 @@ public class MapFragment extends Fragment {
             demo = state.getBoolean("map.demo") && selected != null
                     && CampusMapData.hasDemoRoute(selected.getId());
             routingMode = state.getBoolean("map.routing_mode") && selected != null;
+            selectingOrigin = state.getBoolean("map.selecting_origin") && selected != null;
             selectedRouteIndex = state.getInt("map.selected_route_index", 0);
             if (routingMode && selected != null) {
                 currentRouteOptions = CampusRoutePlanner.getRouteOptions(getRouteOrigin(), selected);
@@ -231,26 +244,51 @@ public class MapFragment extends Fragment {
         View myLocation = view.findViewById(R.id.btn_map_my_location);
         myLocation.setOnClickListener(button -> onMyLocationClicked());
         myLocation.setOnLongClickListener(button -> { showLocationPicker(); return true; });
+        pinButton.setOnClickListener(button -> {
+            clearSelection();
+            selectingOrigin = true;
+            Toast.makeText(requireContext(), R.string.map_select_starting_point, Toast.LENGTH_SHORT).show();
+            render();
+            focusRequested = true;
+        });
         view.findViewById(R.id.btn_close_map_place).setOnClickListener(button -> clearSelection());
         directions.setOnClickListener(button -> {
             demo = !demo;
             routingMode = false;
+            selectingOrigin = false;
             render();
             focusRequested = true;
         });
         getDirections.setOnClickListener(button -> {
-            if (!routingMode) {
-                showRouteOriginPicker(() -> {
-                    routingMode = true;
-                    demo = false;
-                    selectedRouteIndex = 0;
-                    MapPlace origin = getRouteOrigin();
-                    currentRouteOptions = CampusRoutePlanner.getRouteOptions(origin, selected);
-                    render();
-                    focusRequested = true;
-                });
-            } else {
+            if (selectingOrigin) {
+                selectingOrigin = false;
+                render();
+                focusRequested = true;
+            } else if (routingMode) {
                 routingMode = false;
+                render();
+                focusRequested = true;
+            } else if (directionsDisabledForStartingPoint) {
+                // The button looks disabled; show why instead of computing a route.
+                Toast.makeText(requireContext(), R.string.map_route_disabled_starting_point,
+                        Toast.LENGTH_SHORT).show();
+            } else {
+                MapPlace origin = getRouteOrigin();
+                // Don't route when the selected place is the starting point itself.
+                MapPlace startingPoint = UserLocation.getManualPlace();
+                if (origin != null && selected != null && origin.getId().equals(selected.getId())) {
+                    return;
+                }
+                if (startingPoint != null && selected != null
+                        && startingPoint.getId().equals(selected.getId())) {
+                    Toast.makeText(requireContext(), R.string.map_origin_same_as_destination,
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                routingMode = true;
+                demo = false;
+                selectedRouteIndex = 0;
+                currentRouteOptions = CampusRoutePlanner.getRouteOptions(origin, selected);
                 render();
                 focusRequested = true;
             }
@@ -260,6 +298,10 @@ public class MapFragment extends Fragment {
                 WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(root);
                 if (insets != null && insets.isVisible(WindowInsetsCompat.Type.ime())) {
                     hideKeyboard();
+                } else if (selectingOrigin) {
+                    selectingOrigin = false;
+                    render();
+                    focusRequested = true;
                 } else if (routingMode) {
                     routingMode = false;
                     render();
@@ -351,6 +393,11 @@ public class MapFragment extends Fragment {
         if (selected == null) {
             demo = false;
             routingMode = false;
+            selectingOrigin = false;
+        }
+        if (!hasSavedState && UserLocation.getManualPlace() == null && selected == null && !selectingOrigin) {
+            selectingOrigin = true;
+            Toast.makeText(requireContext(), R.string.map_prompt_initial_start, Toast.LENGTH_LONG).show();
         }
         loadRecentPlaces();
         updateSearchResults(search.getText().toString().trim());
@@ -403,8 +450,13 @@ public class MapFragment extends Fragment {
             markers.setTextOptional(true);
             markers.addClickListener(annotation -> {
                 MapPlace place = markerPlaces.get(annotation.getId());
-                if (place != null) { select(place, false); }
+                if (place != null) { onPlaceClicked(place); }
                 return true;
+            });
+            GesturesUtils.getGestures(mapView).addOnMapClickListener(point -> {
+                MapPlace place = findNearestPlaceWithMarker(point.latitude(), point.longitude());
+                if (place != null) { onPlaceClicked(place); }
+                return false;
             });
             renderMap();
         });
@@ -590,9 +642,11 @@ public class MapFragment extends Fragment {
 
     private MapPlace getRouteOrigin() {
         MapPlace manual = UserLocation.getManualPlace();
-        if (manual != null && (selected == null || manual != selected)) {
+        if (manual != null && (selected == null || !manual.getId().equals(selected.getId()))) {
             return manual;
         }
+        // No manual starting point, or the selected place is the starting point:
+        // fall back to a default so demo routes still work.
         if (selected != null && selected.getId().equals(CampusMapData.LASALLE)) {
             return PlaceRepository.findPlace(CampusMapData.HENRY_SY);
         }
@@ -618,6 +672,15 @@ public class MapFragment extends Fragment {
     private void populateRouteOptionsView(LinearLayout container) {
         while (container.getChildCount() > 1) {
             container.removeViewAt(1);
+        }
+        if (currentRouteOptions.isEmpty()) {
+            TextView emptyView = new TextView(requireContext());
+            emptyView.setText(R.string.map_route_unavailable);
+            emptyView.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_secondary));
+            emptyView.setTextSize(14f);
+            emptyView.setPadding(0, dp(4), 0, dp(8));
+            container.addView(emptyView);
+            return;
         }
         for (int i = 0; i < currentRouteOptions.size(); i++) {
             RouteOption opt = currentRouteOptions.get(i);
@@ -747,18 +810,29 @@ public class MapFragment extends Fragment {
         }
         dialog.show();
     }
-    private void showRouteOriginPicker(Runnable onSelected) {
-        List<MapPlace> buildings = PlaceRepository.getBuildings();
-        String[] names = new String[buildings.size()];
-        for (int i = 0; i < names.length; i++) { names[i] = buildings.get(i).getName(); }
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.map_location_picker_title)
-                .setItems(names, (d, which) -> {
-                    setManualLocation(buildings.get(which));
-                    onSelected.run();
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+    private void onPlaceClicked(MapPlace place) {
+        if (selectingOrigin) {
+            setManualLocation(place);
+            selectingOrigin = false;
+            select(place, false);
+        } else {
+            select(place, false);
+        }
+    }
+    private MapPlace findNearestPlaceWithMarker(double lat, double lng) {
+        MapPlace nearest = null;
+        double minDistanceSq = Double.MAX_VALUE;
+        for (MapPlace place : PlaceRepository.getPlaces()) {
+            if (!place.hasMapMarker()) continue;
+            double dLat = place.getLatitude() - lat;
+            double dLng = place.getLongitude() - lng;
+            double distSq = dLat * dLat + dLng * dLng;
+            if (distSq < minDistanceSq && distSq < 0.0000005) {
+                minDistanceSq = distSq;
+                nearest = place;
+            }
+        }
+        return nearest;
     }
     private void setManualLocation(MapPlace building) {
         stopGps();
@@ -895,7 +969,7 @@ public class MapFragment extends Fragment {
     }
     private void updateBackCallbacks() {
         boolean mapVisible = !isHidden();
-        backCallback.setEnabled(mapVisible && selected != null);
+        backCallback.setEnabled(mapVisible && (selected != null || selectingOrigin));
         searchBackCallback.setEnabled(mapVisible && searchPanel.getVisibility() == View.VISIBLE);
     }
     private void updateSearchResults(String query) {
@@ -977,9 +1051,15 @@ public class MapFragment extends Fragment {
                 .putString(key, recentPlaces.encode()).apply();
     }
     private void select(MapPlace place, boolean fromSearch) {
+        if (selectingOrigin) {
+            closeSearch();
+            setManualLocation(place);
+            selectingOrigin = false;
+        }
         selected = place;
         demo = false;
         routingMode = false;
+        selectingOrigin = false;
         updatingUi = true;
         if (fromSearch) {
             // Rooms and indoor places are shown alone, so no category chip applies to them.
@@ -1005,6 +1085,7 @@ public class MapFragment extends Fragment {
         selected = null;
         demo = false;
         routingMode = false;
+        selectingOrigin = false;
         focusRequested = false;
         hideKeyboard();
         render();
@@ -1026,7 +1107,9 @@ public class MapFragment extends Fragment {
         root.findViewById(R.id.map_filter_scroll).setVisibility(selected == null ? View.VISIBLE : View.GONE);
         updateBackCallbacks();
         if (selected != null) {
-            if (demo) {
+            if (selectingOrigin) {
+                categoryText.setText(R.string.map_select_starting_point_short);
+            } else if (demo) {
                 categoryText.setText(R.string.map_demo_notice);
             } else if (routingMode) {
                 categoryText.setText(getString(R.string.map_directions_subtitle, getRouteOrigin().getName()));
@@ -1046,12 +1129,25 @@ public class MapFragment extends Fragment {
                 subtitle.setVisibility(!demo && "Building".equals(locationLine) ? View.GONE : View.VISIBLE);
             }
             boolean hasRoute = CampusMapData.hasDemoRoute(selected.getId());
-            hotspotNote.setVisibility(selected.isHotspot() && !demo && !routingMode ? View.VISIBLE : View.GONE);
-            directions.setVisibility(hasRoute && !routingMode ? View.VISIBLE : View.GONE);
+            hotspotNote.setVisibility(selected.isHotspot() && !demo && !routingMode && !selectingOrigin ? View.VISIBLE : View.GONE);
+            directions.setVisibility(hasRoute && !routingMode && !selectingOrigin ? View.VISIBLE : View.GONE);
             directions.setText(demo ? R.string.map_back_to_place : R.string.map_preview_demo);
             
+            // Gray out Get Directions when the selected place is the starting point:
+            // there's nowhere to route to. Other places use the manual location as origin.
+            // The button stays clickable so we can show a toast explaining why it's disabled.
+            MapPlace startingPoint = UserLocation.getManualPlace();
+            boolean isStartingPoint = startingPoint != null
+                    && startingPoint.getId().equals(selected.getId());
+            directionsDisabledForStartingPoint = isStartingPoint;
             getDirections.setVisibility(demo ? View.GONE : View.VISIBLE);
-            getDirections.setText(routingMode ? R.string.map_back_to_place_details : R.string.map_get_directions);
+            // Keep enabled so the click listener can show a toast; gray the tint to look disabled.
+            getDirections.setBackgroundTintList(
+                    ContextCompat.getColorStateList(requireContext(),
+                            (isStartingPoint || selectingOrigin)
+                                    ? R.color.surface_elevated : R.color.primary_teal_button));
+            getDirections.setText(selectingOrigin ? R.string.map_cancel_origin_selection
+                    : (routingMode ? R.string.map_back_to_place_details : R.string.map_get_directions));
 
             LinearLayout routeOptionsContainer = root.findViewById(R.id.map_route_options_container);
             routeOptionsContainer.setVisibility(routingMode ? View.VISIBLE : View.GONE);
@@ -1147,7 +1243,8 @@ public class MapFragment extends Fragment {
             return false;
         }
         int right = sideCard ? cardWidth + dp(16) : 0;
-        int bottom = selected != null && !sideCard ? card.getHeight() + dp(32) : 0;
+        // Controls stay vertically centered and never shift when the place card appears.
+        int bottom = 0;
         // Zoom buttons sit at the end edge, beside a landscape card or above a portrait card.
         FrameLayout.LayoutParams controlParams = (FrameLayout.LayoutParams) controls.getLayoutParams();
         int controlsEnd = dp(12) + right;
@@ -1156,12 +1253,41 @@ public class MapFragment extends Fragment {
             controlParams.bottomMargin = bottom;
             controls.setLayoutParams(controlParams);
         }
-        EdgeInsets insets = new EdgeInsets(header.getBottom() + dp(4), dp(16), bottom, right + dp(64));
+        updatePinButtonPosition(sideCard);
+        // Camera padding still adjusts so map content stays visible above the card.
+        int cameraBottom = selected != null && !sideCard ? card.getHeight() + dp(32) : 0;
+        EdgeInsets insets = new EdgeInsets(header.getBottom() + dp(4), dp(16), cameraBottom, right + dp(64));
         if (!insets.equals(padding)) {
             padding = insets;
             mapboxMap.setCamera(new CameraOptions.Builder().padding(padding).build());
         }
         return true;
+    }
+
+    /** Moves the bottom-left starting point button up above the portrait place card, or back down when closed. */
+    private void updatePinButtonPosition(boolean sideCard) {
+        if (pinButton == null || pinButton.getHeight() == 0) { return; }
+        float nextTranslationY = 0f;
+        if (selected != null && !sideCard) {
+            float desiredRise = card.getHeight() + dp(16);
+            float maxRise = Math.max(0f, pinButton.getTop() - (header.getBottom() + dp(8)));
+            nextTranslationY = -Math.min(desiredRise, maxRise);
+        }
+        if (!pinPositionInitialized) {
+            pinPositionInitialized = true;
+            targetPinTranslationY = nextTranslationY;
+            pinButton.setTranslationY(nextTranslationY);
+            return;
+        }
+        if (Float.compare(targetPinTranslationY, nextTranslationY) != 0) {
+            targetPinTranslationY = nextTranslationY;
+            pinButton.animate().cancel();
+            pinButton.animate()
+                    .translationY(nextTranslationY)
+                    .setDuration(PIN_MOVE_MS)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+        }
     }
     @Override public void onSaveInstanceState(@NonNull Bundle state) {
         super.onSaveInstanceState(state);
@@ -1169,6 +1295,7 @@ public class MapFragment extends Fragment {
         state.putString("map.selected", selected == null ? null : selected.getId());
         state.putBoolean("map.demo", demo);
         state.putBoolean("map.routing_mode", routingMode);
+        state.putBoolean("map.selecting_origin", selectingOrigin);
         state.putInt("map.selected_route_index", selectedRouteIndex);
         state.putBoolean("map.gps", gpsRequested);
         state.putBoolean("map.center_on_next_fix", centerOnNextFix);
@@ -1190,6 +1317,12 @@ public class MapFragment extends Fragment {
             root.getViewTreeObserver().removeOnGlobalLayoutListener(layoutListener);
         }
         setGpsUpdatesRunning(false);
+        if (pinButton != null) {
+            pinButton.animate().cancel();
+            pinButton = null;
+        }
+        targetPinTranslationY = 0f;
+        pinPositionInitialized = false;
         markers = null;
         routeLine = null;
         markerIcons.clear();
