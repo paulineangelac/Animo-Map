@@ -35,6 +35,20 @@ public final class CampusRoutePlanner {
     }
 
     /**
+     * Calculates the total distance along a multi-point polyline route in meters.
+     */
+    public static double calculatePolylineDistanceMeters(List<double[]> points) {
+        if (points == null || points.size() < 2) { return 0.0; }
+        double total = 0.0;
+        for (int i = 0; i < points.size() - 1; i++) {
+            double[] p1 = points.get(i);
+            double[] p2 = points.get(i + 1);
+            total += calculateDistanceMeters(p1[0], p1[1], p2[0], p2[1]);
+        }
+        return total;
+    }
+
+    /**
      * Checks whether given coordinates are within the university campus or the 10km nearby area in the Philippines.
      */
     public static boolean isWithinCampusOrNearby(double lat, double lng) {
@@ -51,8 +65,9 @@ public final class CampusRoutePlanner {
     }
 
     /**
-     * Generates available route options (shortest route and alternative route with fewer stairs)
-     * between a starting place and a destination place within campus or nearby area.
+     * Generates available route options between a starting place and a destination place:
+     * 1. Shortest Route: skirts around building pinpoints along main campus walkways.
+     * 2. Alternative Route: takes a longer path in a different direction (e.g. outer covered courtyard) ending at the same destination.
      */
     public static List<RouteOption> getRouteOptions(MapPlace from, MapPlace to) {
         Objects.requireNonNull(from, "Starting place cannot be null");
@@ -60,46 +75,76 @@ public final class CampusRoutePlanner {
 
         List<RouteOption> options = new ArrayList<>();
 
-        double directDist = calculateDistanceMeters(
-                from.getLatitude(), from.getLongitude(),
-                to.getLatitude(), to.getLongitude()
-        );
+        // No route when origin and destination are the same place.
+        if (from.getId().equals(to.getId())) {
+            return options;
+        }
 
-        // Add waypoints for direct route
-        List<double[]> directPoints = new ArrayList<>();
-        directPoints.add(new double[]{from.getLatitude(), from.getLongitude()});
-        directPoints.add(new double[]{to.getLatitude(), to.getLongitude()});
+        // No route when the destination is outside the campus or nearby area (10 km).
+        if (!isWithinCampusOrNearby(to.getLatitude(), to.getLongitude())) {
+            return options;
+        }
 
-        int shortestTime = estimateWalkingMinutes(directDist);
+        double lat1 = from.getLatitude();
+        double lng1 = from.getLongitude();
+        double lat2 = to.getLatitude();
+        double lng2 = to.getLongitude();
+
+        double dLat = lat2 - lat1;
+        double dLng = lng2 - lng1;
+        double directDist = calculateDistanceMeters(lat1, lng1, lat2, lng2);
+
+        if (directDist < 1.0) {
+            List<double[]> samePoints = new ArrayList<>();
+            samePoints.add(new double[]{lat1, lng1});
+            samePoints.add(new double[]{lat2, lng2});
+            options.add(new RouteOption("shortest", "Shortest Route (Main Walkway)", directDist, 1, 0, samePoints));
+            return options;
+        }
+
+        // Calculate perpendicular unit vector to offset route lines away from direct building center pins
+        double norm = Math.sqrt(dLat * dLat + dLng * dLng);
+        double pLat = -dLng / norm;
+        double pLng = dLat / norm;
+
+        // Main Route: slight offset (~8-10m) to skirt around building pinpoints along main campus walkways
+        double mainOffset = 0.00008;
+        List<double[]> mainPoints = new ArrayList<>();
+        mainPoints.add(new double[]{lat1, lng1});
+        mainPoints.add(new double[]{lat1 + 0.3 * dLat + mainOffset * pLat, lng1 + 0.3 * dLng + mainOffset * pLng});
+        mainPoints.add(new double[]{lat1 + 0.7 * dLat + mainOffset * pLat, lng1 + 0.7 * dLng + mainOffset * pLng});
+        mainPoints.add(new double[]{lat2, lng2});
+
+        double mainDist = calculatePolylineDistanceMeters(mainPoints);
+        int mainTime = estimateWalkingMinutes(mainDist);
+
         options.add(new RouteOption(
                 "shortest",
-                "Shortest Route (Main Path)",
-                directDist,
-                shortestTime,
-                2, // Default stairs
-                directPoints
+                "Shortest Route (Main Walkway)",
+                mainDist,
+                mainTime,
+                2,
+                mainPoints
         ));
 
-        // Alternative route (e.g. covered walkway / fewer stairs) if distance is meaningful
+        // Alternative Route: wider detour in the opposite direction via outer covered courtyard / ramp path
         if (directDist > 20.0) {
-            double altDist = directDist * 1.15; // slightly longer detour
-            int altTime = estimateWalkingMinutes(altDist);
-
+            double altOffset = -0.00035; // ~35-40 meters offset in opposite direction
             List<double[]> altPoints = new ArrayList<>();
-            altPoints.add(new double[]{from.getLatitude(), from.getLongitude()});
-            // Add a mid waypoint offset simulating a covered walkway
-            altPoints.add(new double[]{
-                    (from.getLatitude() + to.getLatitude()) / 2.0 + 0.0001,
-                    (from.getLongitude() + to.getLongitude()) / 2.0
-            });
-            altPoints.add(new double[]{to.getLatitude(), to.getLongitude()});
+            altPoints.add(new double[]{lat1, lng1});
+            altPoints.add(new double[]{lat1 + 0.25 * dLat + altOffset * pLat, lng1 + 0.25 * dLng + altOffset * pLng});
+            altPoints.add(new double[]{lat1 + 0.75 * dLat + altOffset * pLat, lng1 + 0.75 * dLng + altOffset * pLng});
+            altPoints.add(new double[]{lat2, lng2});
+
+            double altDist = calculatePolylineDistanceMeters(altPoints);
+            int altTime = estimateWalkingMinutes(altDist);
 
             options.add(new RouteOption(
                     "fewer_stairs",
-                    "Alternative Route (Fewer Stairs / Covered)",
+                    "Alternative Route (Covered Courtyard / Ramp)",
                     altDist,
                     altTime,
-                    0, // 0 stairs or ramp
+                    0,
                     altPoints
             ));
         }
