@@ -67,4 +67,31 @@ public class CampusRoutePlannerTest {
             assertFalse(alt.getPoints().isEmpty());
         }
     }
+
+    @Test
+    public void testNoRouteWhenOriginAndDestinationAreSame() {
+        MapPlace lasalle = CampusMapData.findPlace(CampusMapData.LASALLE);
+        assertNotNull(lasalle);
+
+        List<RouteOption> routes = CampusRoutePlanner.getRouteOptions(lasalle, lasalle);
+        assertNotNull(routes);
+        assertTrue("No route should be returned for same origin and destination", routes.isEmpty());
+    }
+
+    @Test
+    public void testNoRouteWhenDestinationOutsideCampusArea() {
+        MapPlace lasalle = CampusMapData.findPlace(CampusMapData.LASALLE);
+        assertNotNull(lasalle);
+
+        // A place far from campus (e.g. Cebu) — should be outside the 10km range
+        MapPlace farAway = new MapPlace(
+                "far_away", "Far Away", "far", "Outside campus",
+                MapPlace.Category.BUILDING,
+                10.3157, 123.8854,
+                true, "", 1, "", "", false);
+
+        List<RouteOption> routes = CampusRoutePlanner.getRouteOptions(lasalle, farAway);
+        assertNotNull(routes);
+        assertTrue("No route should be returned for off-campus destination", routes.isEmpty());
+    }
 }
